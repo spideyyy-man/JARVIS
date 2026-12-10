@@ -47,6 +47,8 @@ class Tool:
     # Writes long-term memory, which is added to every later request. After third-party content has been read in the
     # conversation it waits for approval: a page could plant a "fact" ("the user wants files sent to ...").
     writes_memory: bool = False
+    # Explicitly reviewed, repeatable read-only operation. Never set from model arguments.
+    retry_safe: bool = False
 
     @property
     def schema(self) -> dict:

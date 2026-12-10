@@ -35,11 +35,64 @@ def tokenize(text: str) -> list[str]:
     return out
 
 
+def lexical_scores(query: str, documents: list[str]) -> list[float]:
+    """IDF-weighted lexical relevance in [0, 1], with adjacent-token matches.
+
+    This is deliberately cheap and deterministic: it complements hashing embeddings, which capture
+    word overlap but cannot understand paraphrases. Rare query terms count more than generic ones.
+    """
+    q = tokenize(query)
+    if not q or not documents:
+        return [0.0] * len(documents)
+    q_terms = set(q)
+    docs = [set(tokenize(doc)) for doc in documents]
+    df: dict[str, int] = {}
+    for terms in docs:
+        for term in terms:
+            df[term] = df.get(term, 0) + 1
+    n = len(docs)
+    weights = {term: 1.0 + float(np.log((n + 1) / (df.get(term, 0) + 1))) for term in q_terms}
+    denom = sum(weights.values()) or 1.0
+    q_bigrams = {f"{a}_{b}" for a, b in zip(q, q[1:])}
+    doc_bigrams = [{f"{a}_{b}" for a, b in zip(tokens, tokens[1:])} for tokens in (tokenize(doc) for doc in documents)]
+    scores = []
+    for terms, bigrams in zip(docs, doc_bigrams):
+        token_score = sum(weights[t] for t in q_terms & terms)
+        bigram_score = 0.35 * sum(1.0 for b in q_bigrams if b in bigrams)
+        scores.append(min(1.0, (token_score + bigram_score) / (denom + 0.35 * len(q_bigrams))))
+    return scores
+
+
 class Embedder(Protocol):
     name: str
     dim: int
 
     def embed(self, texts: list[str]) -> np.ndarray: ...
+
+
+class QueryEmbeddingCache:
+    """Lazy request-local vector reuse. Never stores text or vectors beyond the caller's turn."""
+    UNAVAILABLE_FOR = 120.0  # seconds to skip an embedding server that just failed (a busy Ollama times out at 60 s)
+    _down_until: dict[str, float] = {}
+
+    def __init__(self) -> None:
+        self._vectors: dict[tuple[int, str], np.ndarray] = {}
+
+    def get(self, embedder: Embedder, query: str) -> np.ndarray:
+        """The query's vector, or an empty one when the embedding server is down or too busy: recall then
+        ranks by words alone (callers ignore vectors of another size) instead of failing the whole turn."""
+        key = (id(embedder), query)
+        if key not in self._vectors:
+            name = getattr(embedder, "name", "")
+            if time.time() < self._down_until.get(name, 0.0):
+                self._vectors[key] = np.zeros(0, dtype=np.float32)
+            else:
+                try:
+                    self._vectors[key] = embedder.embed([query])[0]
+                except Exception:
+                    QueryEmbeddingCache._down_until[name] = time.time() + self.UNAVAILABLE_FOR
+                    self._vectors[key] = np.zeros(0, dtype=np.float32)
+        return self._vectors[key]
 
 
 class HashingEmbedder:
@@ -78,7 +131,8 @@ class OpenAICompatEmbedder:
         import httpx
 
         r = httpx.post(f"{self.base_url}/embeddings", json={"model": self.model, "input": texts},
-                       headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}, timeout=60)
+                       headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
+                       timeout=15 if len(texts) == 1 else 60)  # one query/memory: don't hold a chat turn 60 s on a busy Ollama
         r.raise_for_status()
         vecs = np.array([d["embedding"] for d in r.json()["data"]], dtype=np.float32)
         self.dim = vecs.shape[1]
@@ -220,8 +274,13 @@ class KnowledgeBase:
         self.db.execute("DELETE FROM kb_documents WHERE id=?", (doc_id,))
 
     # -- retrieval ---------------------------------------------------------------
-    def search(self, query: str, space: str | None = None, k: int = 6) -> list[dict]:
-        """Hybrid retrieval: BM25 (FTS5) and vector cosine, fused with reciprocal-rank fusion."""
+    def search(self, query: str, space: str | None = None, k: int = 6, *,
+               query_cache: QueryEmbeddingCache | None = None) -> list[dict]:
+        """Hybrid retrieval: BM25 (FTS5) and vector cosine, fused with reciprocal-rank fusion.
+        
+        A caller handling multiple authorized spaces can share one request-local cache so
+        the same query is embedded only once across those searches.
+        """
         where, params = ("WHERE space=?", [space]) if space else ("", [])
         with self.db._lock:
             rows = self.db._conn.execute(f"SELECT id, vector FROM kb_chunks {where}", params).fetchall()
@@ -229,8 +288,13 @@ class KnowledgeBase:
             return []
         ids = [r["id"] for r in rows]
         matrix = np.frombuffer(b"".join(r["vector"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
-        qvec = self.embedder.embed([query])[0]
-        sims = matrix @ qvec if matrix.shape[1] == qvec.shape[0] else np.zeros(len(rows))
+        try:
+            qvec = query_cache.get(self.embedder, query) if query_cache is not None else self.embedder.embed([query])[0]
+            sims = matrix @ qvec if matrix.shape[1] == qvec.shape[0] else np.zeros(len(rows))
+        except Exception:
+            # Neural embedding services can be temporarily busy or offline. Keep search available
+            # through deterministic FTS retrieval rather than failing the entire agent request.
+            sims = np.zeros(len(rows), dtype=np.float32)
         vec_rank = [ids[i] for i in np.argsort(-sims)[: k * 4] if sims[i] > 0.02]
         fts_rank: list[str] = []
         fq = _fts_query(query)
@@ -274,15 +338,94 @@ class Memory:
         self.db.insert("memories", row)
         return {"id": row["id"], "kind": kind, "content": content}
 
-    def recall(self, query: str, k: int = 5, min_sim: float = 0.08) -> list[dict]:
+    def propose(self, content: str, kind: str = "fact", *, source_conversation_id: str = "", confidence: float = 0.5, evidence: dict | None = None) -> dict:
+        """Queue inferred personal knowledge. Pending items are excluded from recall."""
+        content = str(content or "").strip()
+        if not content or len(content) > 1000:
+            raise ValueError("memory proposal must contain 1-1000 characters")
+        if kind not in {"fact", "preference", "project", "lesson", "pattern"}:
+            raise ValueError("invalid memory proposal kind")
+        confidence = max(0.0, min(1.0, float(confidence)))
+        evidence = evidence or {}
+        with self.db._lock:
+            duplicate = self.db._conn.execute(
+                "SELECT id, status FROM memory_proposals WHERE lower(content)=lower(?) AND status='pending' LIMIT 1", (content,)
+            ).fetchone()
+            if duplicate:
+                return {"id": duplicate["id"], "status": duplicate["status"], "duplicate": True}
+        row = {"id": new_id("mp_"), "kind": kind, "content": content, "source_conversation_id": source_conversation_id,
+               "confidence": confidence, "evidence": evidence, "status": "pending", "created": time.time(),
+               "reviewed_at": None, "review_note": "", "vector": self.embedder.embed([content])[0].tobytes()}
+        self.db.insert("memory_proposals", row)
+        return {k: v for k, v in row.items() if k != "vector"}
+
+    def pending(self, limit: int = 50) -> list[dict]:
+        return self.db.query(
+            "SELECT id, kind, content, source_conversation_id, confidence, evidence, status, created FROM memory_proposals WHERE status='pending' ORDER BY created DESC LIMIT ?",
+            (max(1, min(int(limit), 100)),)
+        )
+
+    def review(self, memory_id: str, decision: str, note: str = "") -> dict:
+        if decision not in {"approve", "reject"}:
+            raise ValueError("decision must be approve or reject")
+        with self.db._lock:
+            conn = self.db._conn
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute("SELECT * FROM memory_proposals WHERE id=?", (memory_id,)).fetchone()
+                if not row or row["status"] != "pending":
+                    raise ValueError("pending memory proposal not found")
+                now = time.time()
+                if decision == "approve":
+                    self.db.insert("memories", {"id": new_id("m_"), "kind": row["kind"], "content": row["content"],
+                                                 "vector": row["vector"], "created": now})
+                status = "approved" if decision == "approve" else "rejected"
+                conn.execute(
+                    "UPDATE memory_proposals SET status=?, reviewed_at=?, review_note=? WHERE id=? AND status='pending'",
+                    (status, now, str(note or "")[:500], memory_id)
+                )
+                conn.execute("COMMIT")
+                return {"id": memory_id, "status": status, "content": row["content"], "kind": row["kind"]}
+            except Exception:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+
+    def recall(self, query: str, k: int = 5, min_sim: float = 0.08, *,
+               query_cache: QueryEmbeddingCache | None = None) -> list[dict]:
+        """Hybrid recall: lexical evidence protects against hash collisions; vectors retain fuzzy overlap.
+
+        The corpus is intentionally scanned in one batch. Personal memory is small, and this avoids
+        introducing a second index/service whose lifecycle could drift from SQLite.
+        """
         with self.db._lock:
             rows = self.db._conn.execute("SELECT id, kind, content, vector, created FROM memories").fetchall()
         if not rows:
             return []
-        matrix = np.frombuffer(b"".join(r["vector"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
-        sims = matrix @ self.embedder.embed([query])[0]
-        order = np.argsort(-sims)[:k]
-        return [{"id": rows[i]["id"], "kind": rows[i]["kind"], "content": rows[i]["content"], "similarity": round(float(sims[i]), 3)} for i in order if sims[i] >= min_sim]
+        contents = [str(r["content"] or "") for r in rows]
+        lexical = lexical_scores(query, contents)
+        qvec = query_cache.get(self.embedder, query) if query_cache is not None else self.embedder.embed([query])[0]
+        vectors = []
+        for row in rows:
+            raw = row["vector"]
+            vec = np.frombuffer(raw, dtype=np.float32) if raw else np.zeros_like(qvec)
+            vectors.append(float(vec @ qvec) if vec.shape == qvec.shape else 0.0)
+        now = time.time()
+        ranked = []
+        for i, row in enumerate(rows):
+            sim, lex = vectors[i], lexical[i]
+            # Neural embedding baselines can assign ~0.28-0.38 cosine to unrelated personal facts.
+            # Require strong semantic evidence when there is no lexical support; lexical matches still
+            # preserve exact and lightly paraphrased recall.
+            if lex < 0.12 and sim < max(float(min_sim), 0.42):
+                continue
+            age_days = max(0.0, (now - float(row["created"] or now)) / 86400.0)
+            recency = 0.02 * np.exp(-age_days / 365.0)
+            score = 0.62 * lex + 0.38 * max(0.0, sim) + recency
+            ranked.append({"id": row["id"], "kind": row["kind"], "content": contents[i], "created": float(row["created"] or 0),
+                           "similarity": round(sim, 3), "lexical_score": round(lex, 3), "relevance": round(float(score), 4)})
+        ranked.sort(key=lambda item: (item["relevance"], item["created"]), reverse=True)
+        return ranked[:max(1, min(int(k), 50))]
 
     def all(self) -> list[dict]:
         return self.db.query("SELECT id, kind, content, created FROM memories ORDER BY created DESC")

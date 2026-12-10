@@ -17,12 +17,27 @@ const TAMIL = /[஀-௿]/g;
 const DEVANAGARI = /[ऀ-ॿ]/g;
 const LATIN = /[A-Za-z]/g;
 const count = (re: RegExp, s: string) => (s.match(re) || []).length;
+// Browser STT sometimes writes spoken Tamil in Latin letters (Tanglish), especially when the active
+// recogniser is en-IN. Use distinctive, whole-word Tamil markers; never infer Tamil from generic words.
+const ROMAN_TAMIL = new Set([
+  "aacha", "aachu", "aagala", "aagum", "anga", "enna", "eppadi", "epdi", "illai", "illa",
+  "inga", "innaiku", "ippo", "iruka", "irukku", "kodu", "konjam", "kudunga", "kudu",
+  "mudiyala", "mudiyuma", "naalaiku", "paarunga", "paaru", "panna", "pannidu", "pannunga",
+  "pannu", "panra", "panren", "pannuren", "pesunga", "pesu", "po", "sollunga", "sollu",
+  "sapdunga", "sapten", "saptiya", "vaanga", "vaa", "vendam", "venam", "venum",
+  "theriyala", "theriyuma",
+]);
+function hasRomanTamil(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  return words.some((word) => ROMAN_TAMIL.has(word));
+}
 
-/** The language a piece of text is written in, judged by its letters: "ta", "hi", "en" or "" (no letters). */
+/** The language a piece of text is written in, judged by its letters and common Tanglish markers. */
 export function scriptOf(text: string): "ta" | "hi" | "en" | "" {
   const ta = count(TAMIL, text), hi = count(DEVANAGARI, text), en = count(LATIN, text);
   if (ta && ta >= hi) return "ta";
   if (hi) return "hi";
+  if (hasRomanTamil(text)) return "ta";
   return en ? "en" : "";
 }
 
@@ -57,7 +72,9 @@ export function languageSwitch(text: string, direct = false): typeof TA | typeof
 /** After a request in `text` was recognised while listening in `current`: the language to listen in next. */
 export function nextListenLang(current: string, text: string): string {
   const words = text.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
-  if (current === TA && words.length >= 2 && count(TAMIL, text) === 0 && count(LATIN, text) > 0) return EN; // spoke English
+  const spoken = scriptOf(text);
+  if (spoken === "ta") return TA; // includes mixed English + Tanglish commands
+  if (current === TA && words.length >= 2 && spoken === "en") return EN; // spoke English
   return current;
 }
 

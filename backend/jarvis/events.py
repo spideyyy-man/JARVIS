@@ -21,6 +21,10 @@ def describe(event: dict) -> str | None:
         return f"Heard [{event.get('language', '?')}, {event.get('seconds', '?')} s, {event.get('model', '?')}]: {_short(event.get('text'))}"
     if t == "voice.slow":
         return f"Too slow ({event.get('seconds', 0):.0f} s), not acted on: {_short(event.get('text'))}"
+    if t == "voice.timeout":
+        return f"Voice reply timed out after {event.get('seconds', 0):.0f} s"
+    if t == "assistant.announce":
+        return f"Announcement ({event.get('kind', 'event')}): {_short(event.get('text'))}"
     if t == "voice.state" and event.get("note"):
         return "Voice: " + event["note"]
     if t == "voice.state" and event.get("state") == "error":

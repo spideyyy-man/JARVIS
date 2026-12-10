@@ -14,13 +14,16 @@ from .config import Settings, get_secret, load_settings
 from .db import Database, new_id
 from .events import EventBus
 from .listen import VoiceService
-from .knowledge import KnowledgeBase, Memory, make_embedder
+from .knowledge import HashingEmbedder, KnowledgeBase, Memory, QueryEmbeddingCache, make_embedder
+from .shared_memory import SharedMemory
+from .agent_gateway import AgentGateway
+from .agent_activity import AgentActivity
 from .llm.base import FORCE_PROVIDER, LLMProvider, LLMRouter
 from .llm import offline as offline_mod
 from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_context
-from .security import AuditLog, PathGuard
+from .security import AuditLog, PathGuard, looks_secret
 from .connector import ConnectorHub
-from .tools import browser, coding, desktop, everyday, files, images, personal, research, system, tab
+from .tools import browser, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
 from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
 from .voice import build_voice
@@ -58,9 +61,13 @@ class Jarvis:
         self.bus = EventBus()
         self.audit = AuditLog(self.db)
         self.guard = PathGuard(self.settings.allowed_roots, self.settings.data_dir, self.settings.blocked_paths)
-        self.embedder = make_embedder(self.settings)
+        self.embedder = make_embedder(self.settings)  # neural embedder for personal/project memory and RAG
+        self.tool_embedder = HashingEmbedder()  # low-latency intent ranking; tool names and curated aliases are lexical
         self.kb = KnowledgeBase(self.db, self.embedder)
         self.memory = Memory(self.db, self.embedder)
+        self.shared_memory = SharedMemory(self.db, self.embedder)
+        self.agent_gateway = AgentGateway(self.db, self.shared_memory)
+        self.agent_activity = AgentActivity(self.settings.allowed_roots)
         self.http_transport = None  # injectable for tests
         self.mail_factory = None  # injectable for tests: (kind, config) -> IMAP/SMTP connection
         self.capture_screen = desktop.capture_screen  # injectable for tests
@@ -83,6 +90,8 @@ class Jarvis:
         browser.register(self.tools, self)
         everyday.register(self.tools)
         tab.register(self.tools)
+        whatsapp.register(self.tools)  # through the agent control plane's send-only gateway; every message asks
+        projects.register(self.tools)
         automation_mod.register(self.tools, self)
         agents_mod.register(self.tools, self)
         self.offline = OfflineProvider(Env(home=self.settings.allowed_roots[0], default_project=lambda: self.db.get_setting("default_project", ""),
@@ -261,7 +270,8 @@ class Jarvis:
             history.pop(0)
         return history, summary
 
-    async def chat(self, text: str, conversation_id: str | None = None, actor: str = "chat", source: str = "text") -> dict:
+    async def chat(self, text: str, conversation_id: str | None = None, actor: str = "chat", source: str = "text",
+                    resume_task_id: str | None = None) -> dict:
         text = text.strip()
         if not text:
             raise ValueError("Empty message")
@@ -316,18 +326,53 @@ class Jarvis:
             if len(pending) > 1:
                 return self._finish(conversation_id, f"There are {len(pending)} actions waiting. Please approve or deny each one on screen so I act on the right one.", {"provider": "policy"})
 
+        if actor == "chat" and self._NAME_QUESTION.match(text):
+            return self._finish(conversation_id, self._known_name_answer(), {"provider": "memory", "memory_lookup": True})
+
+        use_fast_path = actor == "chat" and self.fast_path_applies(text)
+        # Only exact deterministic small talk is context-free. Keep the full
+        # memory path for tool requests, contextual questions and disabled fast mode.
+        context_free = (actor == "chat" and (use_fast_path or self.llm.primary.name == "offline")
+                        and fast_talk(text) is not None
+                        and match_rules(text, self.offline.env) is None)
         history, summary = self._history(conversation_id, user_msg["id"])
         notes = []
         if summary:
             notes.append(summary)
-        memories = self.memory.recall(text, k=4)
+        query_cache = QueryEmbeddingCache()
+        memories = [] if context_free else self.memory.recall(text, k=4, query_cache=query_cache)
         if memories:
             notes.append("Long-term memory relevant to this request:\n" + "\n".join(f"- {m['content']}" for m in memories))
         if source == "voice":  # every extra word is ~0.3 s of a local model on a busy laptop, and it is read aloud
             notes.append("This request was spoken and the reply is read aloud: answer in at most two short sentences.")
-        project = self.db.get_setting("default_project", "")
+        default_project = "" if context_free else self.db.get_setting("default_project", "")
+        # An explicit project mentioned in this turn takes precedence over the default project.
+        # This lets one conversation reason across Sentinel, Forge AI, EDIT2, etc. without leaking
+        # one project's scoped decisions into another project's request.
+        project_scopes = [] if context_free else self.shared_memory.project_scopes(text, default_project=default_project, limit=3)
+        project = (project_scopes[0] if project_scopes else "") or default_project
         if project:
-            notes.append(f"The user's current project directory is {project}.")
+            notes.append(f"Project context for this request: {project}.")
+            activity = self.agent_activity.snapshot(project, limit=8)
+            if activity["tasks"]:
+                notes.append("Other AI sessions reported by the existing device hooks (status only, not verified task results):\n" + "\n".join(
+                    f"- {row['app']} on {row['project']}: {row['status']} (last signal {row['updated_at']})"
+                    for row in activity["tasks"] if row["status"] in {"active", "stale", "blocked", "waiting", "idle"}))
+        shared, seen_shared = [], set()
+        # Reuse the personal-memory query vector lazily across every visible shared scope.
+        # Empty stores do not trigger inference, and vectors never persist across turns.
+        for scope in project_scopes:
+            for item in self.shared_memory.search(text, project=scope, agent=self.root_agent(), limit=3,
+                                                  query_cache=query_cache):
+                if item["id"] not in seen_shared:
+                    shared.append(item)
+                    seen_shared.add(item["id"])
+            if len(shared) >= 6:
+                break
+        if shared:
+            notes.append("Approved shared agent memory (source and scope preserved):\n" + "\n".join(
+                f"- [{m['scope']}:{m.get('project') or 'global'} | {m['kind']} | {m['source_agent']} | confidence {m['confidence']:.2f}] {m['content']}"
+                for m in shared))
 
         streamed: list[str] = []
 
@@ -339,7 +384,7 @@ class Jarvis:
         self.bus.active_task = {"conversation_id": conversation_id, "title": text[:120], "started": now}
         self._chat_tasks[conversation_id] = asyncio.current_task()  # type: ignore[assignment]
         # Fast path: a slow local model should not be made to think about "turn the volume up".
-        pin = FORCE_PROVIDER.set("offline") if actor == "chat" and self.fast_path_applies(text) else None
+        pin = FORCE_PROVIDER.set("offline") if use_fast_path else None
         via = self.translation_language(text) if pin is None and actor == "chat" else None
         try:
             if via:
@@ -348,7 +393,8 @@ class Jarvis:
             else:
                 via_english = None
                 result = await self.agents.run(self.root_agent(pinned_offline=pin is not None), text, conversation_id=conversation_id, history=history,
-                                               context_note="\n\n".join(notes), actor=actor, on_text=on_text)
+                                               context_note="\n\n".join(notes), actor=actor, on_text=on_text,
+                                               resume_task_id=resume_task_id)
         except asyncio.CancelledError:
             partial = "".join(streamed).strip()
             self._finish(conversation_id, (partial + "\n\n" if partial else "") + "_(interrupted)_", {"interrupted": True}, state="idle")
@@ -365,7 +411,7 @@ class Jarvis:
             meta["via_english"] = via_english
         failed = bool(result.errors) and not result.tools_used
         if actor == "chat":
-            learned = self.auto_memory(text)
+            learned = self.auto_memory(text, conversation_id=conversation_id)
             if learned:
                 meta["learned"] = learned
         return self._finish(conversation_id, result.text, meta, state="error" if failed else "idle")
@@ -375,6 +421,27 @@ class Jarvis:
         self.bus.emit("chat.done", conversation_id=conversation_id, message=msg)
         self.bus.set_state(state)
         return {"conversation_id": conversation_id, "message_id": msg["id"], "text": text, **meta}
+
+    _NAME_QUESTION = re.compile(r"^\s*(?:(?:hey\s+)?jarvis[, ]+)?(?:what(?:'s| is)\s+my\s+name|do you know my name|do you remember my name)\s*[?.!]*$", re.I)
+    _NAME_FACT = re.compile(r"\bmy name is\s+([A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){0,3})", re.I)
+
+    def _known_name_answer(self) -> str:
+        """Answer identity lookups from local records; never spend a slow LLM call on a deterministic fact."""
+        candidates: list[tuple[float, str, str]] = []
+        for row in self.db.query("SELECT content, created FROM messages WHERE role='user' ORDER BY created DESC LIMIT 300"):
+            candidates.append((float(row["created"] or 0), str(row["content"] or ""), "conversation"))
+        for row in self.db.query("SELECT content, created, status FROM memory_proposals ORDER BY created DESC LIMIT 200"):
+            candidates.append((float(row["created"] or 0), str(row["content"] or ""), str(row["status"] or "pending")))
+        for row in self.db.query("SELECT content, created FROM memories ORDER BY created DESC LIMIT 200"):
+            candidates.append((float(row["created"] or 0), str(row["content"] or ""), "approved"))
+        for _, content, status in sorted(candidates, key=lambda item: item[0], reverse=True):
+            match = self._NAME_FACT.search(content)
+            if match:
+                name = match.group(1).strip(" .,!?:;")
+                if status == "pending":
+                    return f"You told me your name is {name}. I have it queued for your approval as a long-term memory."
+                return f"Your name is {name}."
+        return "You haven't told me your name yet."
 
     _FACT_PATTERNS = [re.compile(p, re.I) for p in (
         r"\bmy name is\s+[A-Z][\w\-]+", r"\bcall me\s+\w+", r"\bI(?:'m| am) (?:a|an)\s+\w+", r"\bI (?:work|am working) (?:at|on|for|as|in)\s+\w+",
@@ -453,9 +520,8 @@ class Jarvis:
         return (f"I've opened {name}'s extensions page and the JARVIS folder, and {where} "
                 "Then approve the request on my icon - after that, say \"fill this form\" on any form.")
 
-    def auto_memory(self, text: str) -> list[str]:
-        """Learn durable facts the user states in passing ("I prefer dark mode", "my manager is Priya").
-        Pattern-based and conservative: statements only, never questions or commands, and no duplicates."""
+    def auto_memory(self, text: str, conversation_id: str = "") -> list[str]:
+        """Queue inferred durable facts for owner review; never activate inferred memories automatically."""
         if not self.db.get_setting("auto_memory", True):
             return []
         saved = []
@@ -465,18 +531,19 @@ class Jarvis:
                 continue
             if not any(p.search(s) for p in self._FACT_PATTERNS) or re.search(r"\bmy (computer|screen|clipboard|downloads?|documents?|desktop|project|repo|code|files?|folder|inbox|email|calendar)\b", s, re.I):
                 continue
-            if tab.SENSITIVE.search(s):
-                continue  # "my password is ..." / OTPs / card, bank, ID numbers are never remembered
+            if looks_secret(s) or tab.SENSITIVE.search(s):
+                continue  # credentials and sensitive identifiers are never learned or proposed
             s = re.sub(r"^(by the way|btw|also|oh|and|fyi|just so you know)[,:\s]+", "", s, flags=re.I)
             existing = self.memory.recall(s, k=1, min_sim=0.6)
             if existing:
                 continue
-            self.memory.remember(f"The user said: \"{s.rstrip('.!')}\"", "auto")
+            self.memory.propose(f"The user said: \"{s.rstrip('.!')}\"", "fact", source_conversation_id=conversation_id,
+                                confidence=0.65, evidence={"source": "automatic_statement_detection", "original_text": s})
             saved.append(s)
         return saved
 
     # Requests the rule engine recognises but a model answers better (they need synthesis, not a lookup).
-    NOT_FAST = {"search_files", "kb_search", "web_search", "fetch_url", "repo_overview", "conversation_search", "create_plan", "recall", "kb_ingest"}
+    NOT_FAST = {"search_files", "kb_search", "web_search", "fetch_url", "repo_overview", "conversation_search", "create_plan", "recall", "kb_ingest", "shared_memory_search", "shared_memory_propose"}
 
     def root_agent(self, pinned_offline: bool = False) -> str:
         """team: orchestrator + specialists (least privilege, 4+ model calls per action).
@@ -605,9 +672,12 @@ class Jarvis:
             return
         self._continuations[conversation_id] = n + 1
         try:
+            task_id = last["meta"].get("task_id")
+            if not task_id or not self.db.one("SELECT id FROM tasks WHERE id=? AND conversation_id=?", (task_id, conversation_id)):
+                return  # never resume into a new task if the original task cannot be identified
             await self.chat("The approval decision(s) above are in. Continue the original task from where you stopped: use the results, do not repeat "
                             "actions that already ran, do not retry anything that was denied, and give the final answer when the task is complete.",
-                            conversation_id, actor="continuation", source="event")
+                            conversation_id, actor="continuation", source="event", resume_task_id=task_id)
         except Exception as e:
             self.db.notify("error", "Could not continue the task", str(e))
 

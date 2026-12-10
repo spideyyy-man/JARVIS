@@ -125,6 +125,8 @@ export interface KbSpace { space: string; documents: number; chunks: number }
 export interface KbDocument { id: string; space: string; title: string; source: string; kind: string; chunks: number; created: number }
 export interface KbResult { chunk_id: string; title: string; source: string; locator: string; space: string; score: number; similarity: number; text: string }
 export interface MemoryItem { id: string; kind: string; content: string; created?: number }
+export interface MemoryProposal { id: string; kind: string; content: string; source_conversation_id: string; confidence: number; evidence: Record<string, unknown>; status: string; created: number }
+export interface SharedMemoryProposal { id: string; scope: string; project: string; owner_agent: string; kind: string; content: string; tags: string[]; evidence: Record<string, unknown>; source_agent: string; source_task_id: string; source_conversation_id: string; confidence: number; status: string; created: number }
 export interface ResearchTask { id: string; title: string; status: string; result: string; evaluation: Evaluation; created: number }
 export interface Source { id: string; task_id: string; url: string; title: string; kind: string; snippet: string; fetched: number }
 export interface DoctorResult { name: string; status: "ok" | "warn" | "fail"; detail: string; fix?: string }
@@ -247,6 +249,10 @@ export const api = {
   kbSearch: (query: string, space?: string, limit = 8) => req<{ query: string; results: KbResult[] }>("POST", "/api/knowledge/search", { query, space: space || null, limit }),
   kbDelete: (id: string) => req<unknown>("DELETE", `/api/knowledge/documents/${enc(id)}`),
   memory: () => req<MemoryItem[]>("GET", "/api/memory"),
+  memoryProposals: () => req<MemoryProposal[]>("GET", "/api/memory/proposals"),
+  reviewMemoryProposal: (id: string, decision: "approve" | "reject", note = "") => req<{ id: string; status: string }>("POST", `/api/memory/proposals/${enc(id)}/review`, { decision, note }),
+  sharedMemoryProposals: () => req<SharedMemoryProposal[]>("GET", "/api/shared-memory/pending"),
+  reviewSharedMemoryProposal: (id: string, decision: "approve" | "reject", note = "") => req<{ id: string; status: string }>("POST", `/api/shared-memory/${enc(id)}/review`, { decision, note }),
   addMemory: (content: string, kind: string) => req<MemoryItem>("POST", "/api/memory", { content, kind }),
   deleteMemory: (id: string) => req<unknown>("DELETE", `/api/memory/${enc(id)}`),
   reports: () => req<Report[]>("GET", "/api/research/reports"),

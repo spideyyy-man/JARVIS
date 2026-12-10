@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS agent_messages (id TEXT PRIMARY KEY, task_id TEXT, se
 CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, tool TEXT, args TEXT, preview TEXT, agent TEXT, task_id TEXT, conversation_id TEXT, origin TEXT DEFAULT '{}', status TEXT, result TEXT DEFAULT '', created REAL, decided REAL);
 CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, actor TEXT, tool TEXT, level TEXT, decision TEXT, args TEXT, outcome TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, kind TEXT, content TEXT, vector BLOB, created REAL);
+CREATE TABLE IF NOT EXISTS memory_proposals (id TEXT PRIMARY KEY, kind TEXT NOT NULL, content TEXT NOT NULL, source_conversation_id TEXT DEFAULT '', confidence REAL DEFAULT 0.5, evidence TEXT DEFAULT '{}', status TEXT NOT NULL DEFAULT 'pending', created REAL NOT NULL, reviewed_at REAL, review_note TEXT DEFAULT '', vector BLOB);
+CREATE INDEX IF NOT EXISTS idx_memory_proposals_status_created ON memory_proposals(status, created DESC);
+CREATE TABLE IF NOT EXISTS shared_memories (id TEXT PRIMARY KEY, scope TEXT NOT NULL, project TEXT DEFAULT '', owner_agent TEXT DEFAULT '', kind TEXT NOT NULL, content TEXT NOT NULL, tags TEXT DEFAULT '[]', evidence TEXT DEFAULT '{}', source_agent TEXT NOT NULL, source_task_id TEXT DEFAULT '', source_conversation_id TEXT DEFAULT '', confidence REAL DEFAULT 0.5, status TEXT NOT NULL DEFAULT 'proposed', created REAL NOT NULL, updated REAL NOT NULL, reviewed_by TEXT DEFAULT '', reviewed_at REAL, review_note TEXT DEFAULT '', supersedes_id TEXT DEFAULT '', expires REAL, vector BLOB);
+CREATE INDEX IF NOT EXISTS idx_shared_memories_status_scope ON shared_memories(status, scope, project, owner_agent, updated);
+CREATE TABLE IF NOT EXISTS external_agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, projects TEXT DEFAULT '[]', capabilities TEXT DEFAULT '[]', token_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created REAL NOT NULL, updated REAL NOT NULL, last_seen REAL, revoked_at REAL);
 CREATE TABLE IF NOT EXISTS kb_documents (id TEXT PRIMARY KEY, space TEXT, title TEXT, source TEXT, kind TEXT, sha TEXT, chunks INTEGER, created REAL);
 CREATE TABLE IF NOT EXISTS kb_chunks (id TEXT PRIMARY KEY, document_id TEXT, space TEXT, ord INTEGER, locator TEXT, text TEXT, vector BLOB);
 CREATE INDEX IF NOT EXISTS idx_chunks_space ON kb_chunks(space);
@@ -31,7 +36,7 @@ CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, level TEXT, title
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 """
 
-JSON_COLUMNS = {"trace", "meta", "plan", "evaluation", "data", "args", "origin", "schedule", "steps", "context", "log"}
+JSON_COLUMNS = {"trace", "meta", "plan", "evaluation", "data", "args", "origin", "schedule", "steps", "context", "log", "tags", "evidence", "projects", "capabilities", "required_capabilities", "payload"}
 
 
 def new_id(prefix: str = "") -> str:

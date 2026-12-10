@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { BookOpen, Brain, FileText, FolderInput, Search, Trash2, Upload } from "lucide-react";
+import { BookOpen, Brain, Check, FileText, FolderInput, Search, Trash2, Upload, X } from "lucide-react";
 import { api } from "../api";
-import type { KbResult } from "../api";
+import type { KbResult, MemoryProposal, SharedMemoryProposal } from "../api";
 import { errText, useApi, useStore } from "../store";
 import { ago } from "../util";
 import { Loading, Panel, ScreenHead, StatusBadge } from "../components/Panel";
@@ -12,6 +12,8 @@ export function Knowledge() {
   const spaces = useApi(api.kbSpaces, [rev]);
   const docs = useApi(() => api.kbDocuments(space || undefined), [rev, space]);
   const memory = useApi(api.memory, [rev]);
+  const proposals = useApi(api.memoryProposals, [rev]);
+  const sharedProposals = useApi(api.sharedMemoryProposals, [rev]);
   const [path, setPath] = useState("");
   const [target, setTarget] = useState("general");
   const [busy, setBusy] = useState(false);
@@ -31,6 +33,28 @@ export function Knowledge() {
       const text = "indexed" in r ? `Indexed ${String(r.indexed)} document(s), ${String(r.new_or_updated)} new or updated.` : `"${String(r.title)}" ${String(r.status)}${r.chunks ? ` (${String(r.chunks)} passages)` : ""}.`;
       setMsg({ ok: true, text });
       reloadAll();
+    } catch (e) {
+      setMsg({ ok: false, text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reviewProposal = async (item: MemoryProposal, decision: "approve" | "reject") => {
+    setBusy(true);
+    try {
+      await api.reviewMemoryProposal(item.id, decision, decision === "approve" ? "Approved by owner" : "Rejected by owner");
+      await Promise.all([proposals.reload(), memory.reload()]);
+    } catch (e) {
+      setMsg({ ok: false, text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reviewSharedProposal = async (item: SharedMemoryProposal, decision: "approve" | "reject") => {
+    setBusy(true);
+    try {
+      await api.reviewSharedMemoryProposal(item.id, decision, decision === "approve" ? "Approved by owner" : "Rejected by owner");
+      await sharedProposals.reload();
     } catch (e) {
       setMsg({ ok: false, text: errText(e) });
     } finally {
@@ -118,6 +142,48 @@ export function Knowledge() {
               </tbody>
             </table>
           )}
+        </Panel>
+
+        <Panel className="s12" title={`Review inferred memory · ${proposals.data?.length ?? 0} pending`} icon={<Brain size={14} />} testid="memory-proposals">
+          <div className="dim" style={{ fontSize: 12.5, marginBottom: 8 }}>JARVIS learns from conversations, but inferred personal facts stay inactive until you approve them here. Explicit “remember this” requests are saved immediately.</div>
+          <Loading error={proposals.error} loading={proposals.loading} empty={!proposals.data} />
+          {proposals.data && proposals.data.length === 0 && <div className="empty">No pending suggestions. JARVIS has nothing new to ask you to remember.</div>}
+          <div className="list">
+            {(proposals.data ?? []).map((item) => (
+              <div key={item.id} className="list-item" data-testid="memory-proposal" style={{ alignItems: "flex-start" }}>
+                <span className="badge">{item.kind}</span>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div style={{ overflowWrap: "anywhere" }}>{item.content}</div>
+                  <div className="dim" style={{ fontSize: 11, marginTop: 3 }}>Confidence {Math.round(item.confidence * 100)}% · {ago(item.created)} · {String(item.evidence?.source ?? "conversation")}</div>
+                </div>
+                <div className="row" style={{ flex: "none", gap: 5 }}>
+                  <button type="button" className="btn icon sm" aria-label="Approve memory suggestion" disabled={busy} onClick={() => void reviewProposal(item, "approve")}><Check size={14} /></button>
+                  <button type="button" className="btn icon ghost sm" aria-label="Reject memory suggestion" disabled={busy} onClick={() => void reviewProposal(item, "reject")}><X size={14} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+
+        <Panel className="s12" title={`Review shared project knowledge · ${sharedProposals.data?.length ?? 0} pending`} icon={<Brain size={14} />} testid="shared-memory-proposals">
+          <div className="dim" style={{ fontSize: 12.5, marginBottom: 8 }}>Project decisions, constraints and lessons proposed by JARVIS or connected agents stay hidden from shared retrieval until you approve them.</div>
+          <Loading error={sharedProposals.error} loading={sharedProposals.loading} empty={!sharedProposals.data} />
+          {sharedProposals.data && sharedProposals.data.length === 0 && <div className="empty">No shared knowledge awaiting review.</div>}
+          <div className="list">
+            {(sharedProposals.data ?? []).map((item) => (
+              <div key={item.id} className="list-item" data-testid="shared-memory-proposal" style={{ alignItems: "flex-start" }}>
+                <span className="badge">{item.kind}</span>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div style={{ overflowWrap: "anywhere" }}>{item.content}</div>
+                  <div className="dim" style={{ fontSize: 11, marginTop: 3 }}>{item.scope}{item.project ? ` · ${item.project}` : ""} · from {item.source_agent} · confidence {Math.round(item.confidence * 100)}%</div>
+                </div>
+                <div className="row" style={{ flex: "none", gap: 5 }}>
+                  <button type="button" className="btn icon sm" aria-label="Approve shared knowledge" disabled={busy} onClick={() => void reviewSharedProposal(item, "approve")}><Check size={14} /></button>
+                  <button type="button" className="btn icon ghost sm" aria-label="Reject shared knowledge" disabled={busy} onClick={() => void reviewSharedProposal(item, "reject")}><X size={14} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
         </Panel>
 
         <Panel className="s4" title="Long-term memory" icon={<Brain size={14} />} testid="memory">

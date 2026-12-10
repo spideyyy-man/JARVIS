@@ -35,7 +35,7 @@ def test_multi_step_conditional_workflow_with_retries_and_logs(jarvis):
             raise RuntimeError("transient failure")
         return {"value": 42}
 
-    jarvis.tools.register(Tool("flaky_probe", "test", {}, flaky))
+    jarvis.tools.register(Tool("flaky_probe", "test", {}, flaky, retry_safe=True))
     wf = jarvis.automation.create("probe", {"type": "manual"}, [
         {"id": "stats", "tool": "system_stats"},
         {"id": "probe", "tool": "flaky_probe", "retries": 3, "retry_delay": 0.01},
@@ -51,7 +51,7 @@ def test_multi_step_conditional_workflow_with_retries_and_logs(jarvis):
 
 
 def test_failed_step_stops_run_and_notifies(jarvis):
-    jarvis.tools.register(Tool("always_fails", "test", {}, lambda ctx: 1 / 0))
+    jarvis.tools.register(Tool("always_fails", "test", {}, lambda ctx: 1 / 0, retry_safe=True))
     wf = jarvis.automation.create("broken", {"type": "manual"}, [{"tool": "always_fails", "retries": 1, "retry_delay": 0.01}, {"notify": "unreachable"}])
     result = run(jarvis.automation.run(wf["id"]))
     assert result["status"] == "failed" and len(result["log"]) == 1 and result["log"][0]["attempts"] == 2

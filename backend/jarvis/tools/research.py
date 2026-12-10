@@ -201,6 +201,28 @@ def recall(ctx: ToolContext, query: str) -> dict:
     return {"memories": ctx.app.memory.recall(query)}
 
 
+def shared_memory_search(ctx: ToolContext, query: str, project: str = "", limit: int = 8) -> dict:
+    return {"memories": ctx.app.shared_memory.search(query, project=project, agent=ctx.agent, limit=limit)}
+
+
+def shared_memory_propose(ctx: ToolContext, content: str, kind: str = "fact", scope: str = "global",
+                          project: str = "", confidence: float = 0.5, tags: list[str] | None = None,
+                          evidence: dict | None = None) -> dict:
+    from .tab import SENSITIVE
+
+    if looks_secret(content) or SENSITIVE.search(content):
+        raise SecurityError("Shared memory cannot contain passwords, PINs, card, bank or ID numbers")
+    return ctx.app.shared_memory.propose(
+        content, kind=kind, scope=scope, project=project, owner_agent=ctx.agent if scope == "agent" else "",
+        source_agent=ctx.agent, source_task_id=ctx.task_id or "", source_conversation_id=ctx.conversation_id or "",
+        confidence=confidence, tags=tags, evidence=evidence,
+    )
+
+
+def shared_memory_review(ctx: ToolContext, memory_id: str, decision: str, note: str = "", supersede_id: str = "") -> dict:
+    raise SecurityError("JARVIS cannot approve or reject durable memory. The owner must review proposals in the JARVIS interface.")
+
+
 def conversation_search(ctx: ToolContext, query: str, limit: int = 8) -> dict:
     return {"matches": search_conversations(ctx.app.db, query, limit)}
 
@@ -219,3 +241,5 @@ def register(reg: ToolRegistry) -> None:
     reg.register(Tool("remember", "Save a durable fact or preference about the user to long-term memory.", {"content": S, "kind": {"type": "string", "enum": ["fact", "preference", "project"]}}, remember, required=["content"]))
     reg.register(Tool("recall", "Look up long-term memories relevant to a query.", {"query": S}, recall, required=["query"]))
     reg.register(Tool("conversation_search", "Full-text search over previous conversations.", {"query": S, "limit": I}, conversation_search, required=["query"]))
+    reg.register(Tool("shared_memory_search", "Search approved cross-agent memory. Project scope is filtered; unreviewed proposals are never returned.", {"query": S, "project": S, "limit": I}, shared_memory_search, required=["query"]))
+    reg.register(Tool("shared_memory_propose", "Propose a durable fact, decision, constraint or lesson for shared memory. Proposals remain inactive until the owner reviews them in the JARVIS interface.", {"content": S, "kind": {"type": "string", "enum": ["fact", "decision", "constraint", "lesson", "pattern", "project_state", "artifact"]}, "scope": {"type": "string", "enum": ["global", "project", "agent"]}, "project": S, "confidence": {"type": "number"}, "tags": {"type": "array", "items": S}, "evidence": {"type": "object"}}, shared_memory_propose, required=["content"], writes_memory=True))

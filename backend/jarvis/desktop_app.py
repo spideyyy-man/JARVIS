@@ -27,6 +27,7 @@ from .api import create_app
 from .app import Jarvis
 
 HOTKEY_LABEL = "Ctrl+Alt+J"
+PTT_LABEL = "Ctrl+Space"
 
 
 def find_browser() -> str | None:
@@ -265,9 +266,19 @@ def start_overlay() -> subprocess.Popen | None:
 
 
 def talk(jarvis: Jarvis) -> None:
-    """Hotkey / tray: listen now. The offline listener needs no window; the browser recogniser lives in the window."""
+    """Ctrl+Alt+J / tray: listen for one request without the wake word."""
     if not jarvis.voice.listen_now():
         bring_up(jarvis, listen=True)
+
+
+def push_to_talk_start(jarvis: Jarvis) -> None:
+    """Start hold-to-talk; fall back to the existing one-shot browser listener if local STT is unavailable."""
+    if not jarvis.voice.push_to_talk_start():
+        bring_up(jarvis, listen=True)
+
+
+def push_to_talk_stop(jarvis: Jarvis) -> None:
+    jarvis.voice.push_to_talk_stop()
 
 
 def autostart_path() -> Path:
@@ -284,20 +295,33 @@ def autostart_script(python: str, workdir: str) -> str:
             f'sh.Run """{pythonw}"" -m jarvis.desktop_app", 0, False\r\n')
 
 
-def hotkey_loop(callback) -> None:
-    """Windows global hotkey (Ctrl+Alt+J) via RegisterHotKey; blocks in a message loop."""
+def hotkey_loop(callback, ptt_start, ptt_stop) -> None:
+    """Windows global shortcuts: Ctrl+Alt+J for one-shot listening; hold Ctrl+Space to talk."""
     import ctypes
     from ctypes import wintypes
 
     user32 = ctypes.windll.user32
     MOD_ALT, MOD_CONTROL, WM_HOTKEY = 0x0001, 0x0002, 0x0312
-    if not user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT, 0x4A):
+    old_ok = bool(user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT, 0x4A))
+    ptt_ok = bool(user32.RegisterHotKey(None, 2, MOD_CONTROL, 0x20))  # VK_SPACE
+    if not old_ok:
         print(f"  Could not register {HOTKEY_LABEL} (another program is using it).")
+    if not ptt_ok:
+        print(f"  Could not register {PTT_LABEL} (another program or Windows input shortcut is using it).")
+    if not old_ok and not ptt_ok:
         return
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
-        if msg.message == WM_HOTKEY:
+        if msg.message != WM_HOTKEY:
+            continue
+        if msg.wParam == 1:
             callback()
+        elif msg.wParam == 2:
+            ptt_start()
+            # RegisterHotKey reports key-down only. Poll both keys so capture ends on either key's release.
+            while (user32.GetAsyncKeyState(0x11) & 0x8000) and (user32.GetAsyncKeyState(0x20) & 0x8000):
+                time.sleep(0.01)
+            ptt_stop()
 
 
 def tray_icon(jarvis: Jarvis, on_quit):
@@ -372,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     jarvis.settings.watch_agents = True  # the icon's projects list: which projects have AI agents working on them
     server, thread = start_server(jarvis)
     wake = "Hey Jarvis" if jarvis.voice.status()["running"] else jarvis.settings.wake_word
-    print(f"\n  JARVIS is running in the background. Say \"{wake}\", press {HOTKEY_LABEL}, or use the floating icon or the tray.\n"
+    print(f"\n  JARVIS is running in the background. Say \"{wake}\", hold {PTT_LABEL} to talk, press {HOTKEY_LABEL} for one-shot listening, or use the floating icon or tray.\n"
           f"  Model chain: {' -> '.join(p['name'] for p in jarvis.provider_info()['chain'])}\n")
     profile = jarvis.settings.data_dir / "ui-profile"
     if not args.no_window:
@@ -387,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         if platform.system() == "Windows":
             threading.Thread(target=window_watchdog, args=(jarvis, profile), daemon=True, name="jarvis-window-watchdog").start()
     if platform.system() == "Windows":
-        threading.Thread(target=hotkey_loop, args=(lambda: talk(jarvis),), daemon=True, name="jarvis-hotkey").start()
+        threading.Thread(target=hotkey_loop, args=(lambda: talk(jarvis), lambda: push_to_talk_start(jarvis), lambda: push_to_talk_stop(jarvis)), daemon=True, name="jarvis-hotkey").start()
     overlay = None if args.no_overlay else start_overlay()
 
     def quit_() -> None:

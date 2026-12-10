@@ -104,3 +104,42 @@ def test_dashboard_knowledge_and_workflow_endpoints(client, home):
     assert d["metrics"]["cpu"]["cores"] >= 1 and d["workflows"][0]["name"] == "stats" and d["status"]["llm"]["degraded"]
     assert len(client.get("/api/agents", headers=h).json()) == 7
     assert client.post("/api/voice/transcribe", files={"file": ("a.wav", b"x")}, headers=h).status_code == 501
+
+
+def test_personal_memory_proposals_require_owner_review(client):
+    h = client.auth_headers
+    assert client.post("/api/memory", json={"content": "my password is supersecret123"}, headers=h).status_code == 403
+    item = client.app.state.jarvis.memory.propose(
+        "The user prefers concise technical explanations", "preference", confidence=0.8,
+        evidence={"source": "test", "turn": "explicit example"},
+    )
+    assert client.get("/api/memory", headers=h).json() == []
+    pending = client.get("/api/memory/proposals", headers=h).json()
+    assert pending and pending[0]["id"] == item["id"]
+    assert client.get("/api/memory/proposals").status_code == 401
+    reviewed = client.post(f"/api/memory/proposals/{item['id']}/review", json={"decision": "approve", "note": "Owner verified"}, headers=h)
+    assert reviewed.status_code == 200 and reviewed.json()["status"] == "approved"
+    assert client.get("/api/memory", headers=h).json()[0]["content"] == item["content"]
+    assert client.post(f"/api/memory/proposals/{item['id']}/review", json={"decision": "approve"}, headers=h).status_code == 400
+
+
+def test_shared_memory_api_proposal_review_and_scoped_search(client):
+    h = client.auth_headers
+    proposal = client.post("/api/shared-memory/proposals", json={
+        "content": "Forge AI shares approved architecture decisions with JARVIS",
+        "kind": "decision", "scope": "project", "project": "Forge AI",
+        "confidence": 0.9, "tags": ["forge-ai"], "evidence": {"source": "architecture review"},
+    }, headers=h)
+    assert proposal.status_code == 200
+    item = proposal.json()
+    assert item["status"] == "proposed" and item["source_agent"] == "user"
+    assert client.post("/api/shared-memory/search", json={"query": "Forge AI architecture decisions", "project": "Forge AI"}, headers=h).json()["memories"] == []
+    assert any(x["id"] == item["id"] for x in client.get("/api/shared-memory/pending", headers=h).json())
+
+    reviewed = client.post(f"/api/shared-memory/{item['id']}/review", json={"decision": "approve", "note": "Verified"}, headers=h)
+    assert reviewed.status_code == 200 and reviewed.json()["status"] == "approved"
+    hits = client.post("/api/shared-memory/search", json={"query": "Forge AI architecture decisions", "project": "Forge AI"}, headers=h).json()["memories"]
+    assert hits and hits[0]["id"] == item["id"] and hits[0]["source_agent"] == "user"
+    assert client.post("/api/shared-memory/search", json={"query": "Forge AI architecture decisions", "project": "EDIT2"}, headers=h).json()["memories"] == []
+    assert client.post("/api/shared-memory/proposals", json={"content": "my password is supersecret123"}, headers=h).status_code == 400
+    assert client.get("/api/shared-memory/pending").status_code == 401

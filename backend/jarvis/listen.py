@@ -52,6 +52,7 @@ TA_SECOND_OPINION, TA_SURE = 0.2, -0.35
 # English at -0.12..-0.42 ("Can you talk in Tamil" -> கேன்யூ டாக்கின் தமிழ்). With it, the language check alone decides.
 TA_TRAINED_UNCLEAR_BELOW, TA_TRAINED_SURE = -0.4, None
 TIE = 0.15  # a Tamil share within 0.35..0.65 is too close to call: the conversation's language decides
+SHRUTI_ROUTE_BELOW = 0.45  # ask the bilingual model to recheck a weak Whisper language decision
 # Prompt for the plain-"Jarvis" check: naming the look-alikes lets the model tell them apart. Measured on 9 cases
 # (synthetic voices + the owner's real "JARVIS, I want you..." and "Hey JARVIS"): 9/9 with this prompt; 5/9 with no
 # prompt ("Jair is", "Jardus"); a prompt starting "Jarvis," made it write "Jarvis" before "Javascript is fun".
@@ -209,6 +210,9 @@ def resolve_tamil_model(models_dir: Path, choice: str) -> str | None:
     """'tamil-small' -> its folder when installed; a folder path as is; a model size ('small') as is; None if missing."""
     if not choice:
         return None
+    if choice == "shruti-tamil":
+        model = Path(models_dir) / "whisper-ta" / "shruti-tamil.cact"
+        return str(model) if model.is_file() else None
     if choice == "tamil-small":
         folder = Path(models_dir) / "whisper-ta" / "ukta"
         return str(folder) if (folder / "model.bin").is_file() else None
@@ -307,9 +311,12 @@ class LocalListener:
         self.models_dir, self.on_event, self.on_utterance = Path(models_dir), on_event, on_utterance
         # Tamil text: Whisper small trained on Tamil (IIT Madras) when installed - 2.0% character errors on the Tamil test
         # clips where plain small made 9.9%, and it writes the owner's spoken Tamil instead of nonsense (2026-11-20)
-        self.tamil_source = resolve_tamil_model(self.models_dir, tamil_model) or ""
+        self.shruti_source = (resolve_tamil_model(self.models_dir, "shruti-tamil") or "") if tamil_model == "shruti-tamil" else ""
+        # Keep the known Tamil Whisper model available as a failure fallback and for language second opinions.
+        self.tamil_source = (resolve_tamil_model(self.models_dir, "tamil-small") or "") if tamil_model == "shruti-tamil" else (resolve_tamil_model(self.models_dir, tamil_model) or "")
         self.tamil_trained = bool(self.tamil_source) and self.tamil_source != model_size
         self._tamil = None
+        self._shruti = None
         # all cores: measured on the owner's laptop under load, 8 threads took 4-8 s per request where 4 took ~15 s
         self.model_size, self.languages, self.wake_threshold, self.threads = model_size, languages, wake_threshold, threads or min(8, os.cpu_count() or 4)
         # Two models (measured on the owner's laptop, CPU half busy): base hears the language right and writes English
@@ -325,6 +332,8 @@ class LocalListener:
         self.last: dict = {}
         self._stop = threading.Event()
         self._listen_now = threading.Event()
+        self._ptt_start = threading.Event()
+        self._ptt_active = threading.Event()
         self._drain = threading.Event()
         self._jarvis_talking = False
         self._spoke_until = 0.0
@@ -646,13 +655,28 @@ class LocalListener:
         """Hotkey / Talk button: take the next utterance without the wake word."""
         self._listen_now.set()
 
+    def push_to_talk_start(self) -> None:
+        """Begin a hold-to-talk capture; audio is submitted when the key is released."""
+        self._ptt_active.set()
+        self._ptt_start.set()
+
+    def push_to_talk_stop(self) -> None:
+        """End a hold-to-talk capture on key release; cancel a press not yet picked up by the audio loop."""
+        self._ptt_active.clear()
+        if self.state != "recording" or self._trigger != "push-to-talk":
+            self._ptt_start.clear()
+
     def status(self) -> dict:
         model = f"whisper-{self.english_size} (English)" if self.english_size else f"whisper-{self.fast_size}"
-        if self.tamil_trained:
+        if self.shruti_source:
+            model += " + shruti-tamil (Tamil + English)"
+        elif self.tamil_trained:
             model += " + tamil-small (Tamil)"
         elif self.model_size != self.fast_size:
             model += f" + {self.model_size} (Tamil)"
-        return {"state": self.state, "error": self.error, "model": model, "speech_model_ready": self._whisper_ready.is_set(),
+        return {"state": self.state, "error": self.error, "model": model,
+                "tamil_backend": "shruti-tamil" if self.shruti_source else self.tamil_name,
+                "speech_model_ready": self._whisper_ready.is_set(),
                 "wake_phrase": "Jarvis", "wake_detector": "keyword spotter" if getattr(self, "spotter_ready", False) else "speech check",
                 "talking": self._jarvis_talking, "stats": dict(self.stats), "last": self.last,
                 "personal_wake": {"ready": self.personal.ready(), "recordings": len(self.personal.positives()),
@@ -725,6 +749,18 @@ class LocalListener:
             self._accurate_timer.daemon = True
             self._accurate_timer.start()
             return self._tamil
+
+    def _shruti_model(self):
+        """Lazy-load the lightweight Tamil-English code-switching model; never load it for English requests."""
+        if not self.shruti_source:
+            raise RuntimeError("Shruti Tamil model is not installed")
+        os.environ.setdefault("CACTUS_TELEMETRY", "0")  # keep local speech processing private
+        with self._accurate_lock:
+            if self._shruti is None:
+                from cactus import Whistle
+
+                self._shruti = Whistle(self.shruti_source)
+            return self._shruti
 
     @property
     def tamil_name(self) -> str:
@@ -888,7 +924,9 @@ class LocalListener:
                             seg, seg_score, seg_quiet = [], 0.0, 0
                         continue
                     trigger = None
-                    if self._listen_now.is_set():
+                    if self._ptt_start.is_set():
+                        trigger = "push-to-talk"
+                    elif self._listen_now.is_set():
                         trigger = "hotkey"
                     elif score >= (WAKE_WHILE_TALKING if talking else self.wake_threshold) and now >= cooldown_until:
                         trigger = "wake word"
@@ -970,6 +1008,7 @@ class LocalListener:
                         self._end_follow_up()
                     if trigger:
                         self._listen_now.clear()
+                        self._ptt_start.clear()
                         self._follow_until = 0.0
                         wake.reset()
                         if spot is not None:
@@ -999,6 +1038,22 @@ class LocalListener:
                     continue
                 if self.state == "recording":
                     recording.append(frame)  # everything is kept; the chime only pauses the end-of-speech count
+                    if self._trigger == "push-to-talk":
+                        if self._ptt_active.is_set():
+                            continue  # a deliberate pause is not the end: keep recording until the key is released
+                        if len(recording) >= 8:
+                            self._set("transcribing")
+                            audio = np.concatenate(recording).astype(np.float32) / 32768.0
+                            self._transcribe(audio)
+                            while not self._frames.empty():
+                                self._frames.get_nowait()
+                            wake.reset()
+                            cooldown_until = time.time() + 1.5
+                            if self.state == "transcribing":
+                                self._set("waiting")
+                        else:
+                            self._set("waiting", note="nothing said")
+                        continue
                     if skip:
                         skip -= 1
                         continue
@@ -1053,20 +1108,66 @@ class LocalListener:
             if prior in self.languages and {"en", "ta"} <= set(self.languages) and abs(ta_share - 0.5) < TIE:
                 lang = prior  # too close to call: the user most likely kept the conversation's language
         detect_s = time.time() - t0
-        # 2. English: the English-only model with the words the user says to JARVIS (2.3% word errors, ~1 s);
-        #    Tamil: the bigger multilingual model, which writes Tamil properly.
-        if lang == "en" and self.english_size:
+        # 2. English: English-only Whisper with JARVIS vocabulary and beam search. Tamil: Shruti's tiny
+        #    Tamil-English model, with the installed Tamil Whisper model retained as a failure fallback.
+        shruti_result = None
+        shruti_attempted = False
+        # Whisper sometimes labels accented English or Tamil-English speech as unrelated languages (te, id, pt, ...).
+        # When its decision is unsupported or weak, let the tiny bilingual model adjudicate before choosing a decoder.
+        if self.shruti_source and (detected not in self.languages or probability < SHRUTI_ROUTE_BELOW):
+            shruti_attempted = True
+            try:
+                candidate = self._shruti_model().transcribe(audio)
+                candidate_text = str(candidate.get("text", "")).strip()
+                candidate_lang = candidate.get("language")
+                candidate_has_tamil = bool(re.search(r"[\u0B80-\u0BFF]", candidate_text))
+                if not candidate_text or is_noise(candidate_text, 0.0, 0.0):
+                    raise ValueError("Shruti returned an empty or noisy transcript")
+                if candidate_has_tamil:
+                    lang, shruti_result = "ta", candidate
+                elif candidate_lang == "en":
+                    lang = "en"  # use the stronger English-only decoder for English-only speech
+                else:
+                    raise ValueError("Shruti did not produce a usable Tamil or English result")
+            except Exception as exc:  # noqa: BLE001 - preserve the existing recogniser as fallback
+                self.log("Shruti language recheck fallback", error=f"{type(exc).__name__}: {exc}")
+        if shruti_result is not None:
+            model, model_used, extra = None, "shruti-tamil", {}
+            text = str(shruti_result.get("text", "")).strip()
+            segments = []
+            no_speech, logprob = 0.0, 0.0  # Shruti does not expose Whisper-style confidence values
+        elif lang == "en" and self.english_size:
             model, model_used, extra = self._english_model(), self.english_size, {"initial_prompt": VOCABULARY, "beam_size": ENGLISH_BEAM}
+        elif lang == "ta" and self.shruti_source and not shruti_attempted:
+            model, model_used, extra = None, "shruti-tamil", {}
+            try:
+                shruti_result = self._shruti_model().transcribe(audio)
+                text = str(shruti_result.get("text", "")).strip()
+                shruti_lang = shruti_result.get("language")
+                has_tamil_script = bool(re.search(r"[\u0B80-\u0BFF]", text))
+                if not text or is_noise(text, 0.0, 0.0) or (shruti_lang == "ta" and not has_tamil_script):
+                    raise ValueError("Shruti returned an empty, noisy, or non-Tamil transcript")
+                if shruti_lang == "en" and not has_tamil_script:
+                    lang = "en"
+                segments = []
+                no_speech, logprob = 0.0, 0.0  # Shruti does not expose Whisper-style confidence values
+            except Exception as exc:  # noqa: BLE001 - keep the existing Tamil recogniser as a safe fallback
+                self.log("Shruti Tamil fallback", error=f"{type(exc).__name__}: {exc}")
+                shruti_result = None
+                model, model_used, extra = self._tamil_model(), self.tamil_name, {}
+        elif lang == "ta" and self.shruti_source:
+            model, model_used, extra = self._tamil_model(), self.tamil_name, {}
         elif lang == "ta" and self.tamil_trained:
             model, model_used, extra = self._tamil_model(), self.tamil_name, {}
         elif lang not in FAST_TEXT_LANGUAGES and self.model_size != self.fast_size:
             model, model_used, extra = self._accurate_model(), self.model_size, {}
         else:
             model, model_used, extra = self._whisper, self.fast_size, ({"initial_prompt": VOCABULARY} if lang == "en" else {})
-        segments = list(model.transcribe(audio, language=lang, **{**opts, **extra})[0])
-        text = " ".join(s.text.strip() for s in segments)
-        no_speech = max((s.no_speech_prob for s in segments), default=1.0)
-        logprob = min((s.avg_logprob for s in segments), default=-9.0)
+        if shruti_result is None:
+            segments = list(model.transcribe(audio, language=lang, **{**opts, **extra})[0])
+            text = " ".join(s.text.strip() for s in segments)
+            no_speech = max((s.no_speech_prob for s in segments), default=1.0)
+            logprob = min((s.avg_logprob for s in segments), default=-9.0)
         if (lang == "en" and logprob < RETRY_BELOW and ta_share >= TA_SECOND_OPINION and "ta" in self.languages and self.ta_sure() is not None
                 and (self.tamil_trained or self.model_size != self.fast_size) and not is_noise(text, no_speech, logprob)):
             # unsure English, and the language check was not sure it was English either: it may have been Tamil (the
@@ -1097,6 +1198,10 @@ class LocalListener:
         info_out = {"seconds": round(time.time() - t0, 1), "audio_seconds": round(len(audio) / RATE, 1), "detected": detected,
                     "probability": round(probability, 2), "no_speech": round(no_speech, 2), "logprob": round(logprob, 2),
                     "model": model_used, "fast_seconds": round(detect_s, 1)}
+        if shruti_attempted:
+            info_out["language_recheck"] = "shruti-tamil"
+        if shruti_result is not None and shruti_result.get("decode_tps") is not None:
+            info_out["decode_tps"] = round(float(shruti_result["decode_tps"]), 1)
         if is_noise(text, no_speech, logprob):
             return "", lang, info_out
         if logprob < (UNCLEAR_BELOW if lang == "en" else self.ta_unclear_below()):
@@ -1199,6 +1304,7 @@ class VoiceService:
     listener's and speaker's callbacks arrive on their own threads and are handed over with call_soon_threadsafe."""
 
     CONVERSATION_IDLE = 10 * 60  # a new spoken request after 10 quiet minutes starts a new conversation
+    RESPONSE_TIMEOUT = 30.0  # voice turns expire; never speak a reply after the owner has moved on
 
     def __init__(self, app, speaker=None):
         self.app = app
@@ -1207,6 +1313,7 @@ class VoiceService:
         self.conversation: str | None = None
         self.last_used = 0.0
         self._tasks: set = set()
+        self._tasks_lock = threading.Lock()  # listener and event-loop threads both add/remove voice futures
         self._follow_pending = False
         self._hushed: set[str] = set()  # conversations whose current reply the owner paused (stop_speaking)
         self.speaker = speaker  # made in start(): only the desktop app speaks out loud (never tests or the bare server)
@@ -1287,6 +1394,18 @@ class VoiceService:
         self.listener.listen_now()
         return True
 
+    def push_to_talk_start(self) -> bool:
+        if not (self.listener and self.listener.running()):
+            return False
+        if self.speaker:
+            self.speaker.stop()
+        self.listener.push_to_talk_start()
+        return True
+
+    def push_to_talk_stop(self) -> None:
+        if self.listener:
+            self.listener.push_to_talk_stop()
+
     def enroll(self, lang: str = "en") -> str:
         """"Learn my voice": record the owner saying "Jarvis" ENROLL_CALLS times, then train their wake model. Returns
         what to say (the instructions), or why it cannot start."""
@@ -1330,8 +1449,15 @@ class VoiceService:
     def _event(self, type_: str, data: dict) -> None:
         if type_ == "voice.wake":
             self._follow_pending = False
+            # Barge-in must cancel the response coroutine as well as silence its current audio. Otherwise its
+            # streaming follower can enqueue another sentence immediately after stop() (especially with the UI closed).
+            with self._tasks_lock:
+                active = tuple(self._tasks)
+            for task in active:
+                if not task.done():
+                    task.cancel()  # concurrent.futures.Future.cancel is safe from the listener thread
             if self.speaker:
-                self.speaker.stop()  # "Hey Jarvis" while it talks: stop talking and listen
+                self.speaker.stop()  # drop queued/playing audio before listening to the new request
                 if data.get("trigger") != "follow-up" and not data.get("direct"):
                     self.speaker.chime()  # ...and let the user hear that it is listening (a follow-up is already talking)
         if type_ == "voice.enroll" and self.speaker:
@@ -1375,8 +1501,13 @@ class VoiceService:
             return
         if self.loop and not self.loop.is_closed():
             fut = asyncio.run_coroutine_threadsafe(self.handle(text, lang, info), self.loop)
-            self._tasks.add(fut)
-            fut.add_done_callback(self._tasks.discard)
+            with self._tasks_lock:
+                self._tasks.add(fut)
+            fut.add_done_callback(self._discard_task)
+
+    def _discard_task(self, task) -> None:
+        with self._tasks_lock:
+            self._tasks.discard(task)
 
     def say_aloud(self, text: str, alert: bool = False) -> bool:
         """Announce something unprompted (a timer, an alarm, a reminder). True when this server said it."""
@@ -1384,6 +1515,14 @@ class VoiceService:
 
         if not self.speaks(language_of_text(text)):
             return False
+        # Proactive announcements (reminders, alarms, briefings, extension approvals) must never queue behind
+        # an active conversation or another utterance: a delayed notification sounds like an unsolicited reply.
+        with self._tasks_lock:
+            active_turn = bool(self._tasks)
+        if active_turn or self.speaker.speaking or not self.speaker.idle():
+            return False
+        if self.listener and self.listener.state in ("recording", "transcribing"):
+            return False  # don't talk over the owner while the microphone is capturing/transcribing
         if alert:
             self.speaker.chime()
         return self.speaker.say(text)
@@ -1406,7 +1545,13 @@ class VoiceService:
         server_speaks = self.speaks(lang)
         self.app.bus.emit("voice.heard", conversation_id=cid, text=text, language=lang, server_speaks=server_speaks, **(info or {}))
         if not server_speaks:
-            return await self.app.chat(text, cid, source="voice")
+            try:
+                return await asyncio.wait_for(self.app.chat(text, cid, source="voice"), timeout=self.RESPONSE_TIMEOUT)
+            except asyncio.TimeoutError:
+                apology = SORRY.get(lang, SORRY["en"])[1]
+                self.app.bus.emit("voice.timeout", conversation_id=cid, seconds=self.RESPONSE_TIMEOUT,
+                                 text=apology, server_speaks=False)
+                return {"text": apology, "timeout": True}
         self.speaker.rate = float(self.app.db.get_setting("voice", {}).get("rate", 1) or 1)
         events, streamed, split = self.app.bus.subscribe(), [], SentenceSplitter()
 
@@ -1428,13 +1573,24 @@ class VoiceService:
 
         follower = asyncio.create_task(follow())
         holder = asyncio.create_task(hold_on())
+        timed_out = False
         try:
-            result = await self.app.chat(text, cid, source="voice")
+            result = await asyncio.wait_for(self.app.chat(text, cid, source="voice"), timeout=self.RESPONSE_TIMEOUT)
+        except asyncio.TimeoutError:
+            timed_out = True
+            result = {"text": SORRY.get(lang, SORRY["en"])[1], "timeout": True}
         finally:
             await asyncio.sleep(0)  # let the follower take the last deltas
             follower.cancel()
             holder.cancel()
             self.app.bus.unsubscribe(events)
+        if timed_out:
+            # Drop queued/partially streamed audio before speaking the timeout notice.
+            self.speaker.stop()
+            self.app.bus.emit("voice.timeout", conversation_id=cid, seconds=self.RESPONSE_TIMEOUT,
+                             text=result["text"], server_speaks=True)
+            self.speaker.say(result["text"])
+            return result
         if result.get("enroll"):
             return result  # the instructions were already said by enroll(); the beeps follow
         if cid in self._hushed:  # paused: say nothing more and do not open the conversation window either

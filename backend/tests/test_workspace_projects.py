@@ -311,6 +311,18 @@ def test_an_ai_without_a_readable_folder_is_named_after_itself():
     assert snap["projects"][0]["name"] == "Codex" and snap["projects"][0]["group"] == "no project folder"
 
 
+def test_open_ai_app_windows_are_context_only(monkeypatch):
+    import jarvis.workspace as workspace
+
+    monkeypatch.setattr(workspace, "process_table", lambda: {
+        1: ("ChatGPT.exe", 0), 2: ("Antigravity.exe", 0), 3: ("Claude.exe", 0), 4: ("notepad.exe", 0)})
+    monkeypatch.setattr(workspace, "top_windows", lambda: {1: 1, 2: 2, 3: 3, 4: 4})
+    watcher = WorkspaceWatcher(roots=[], home="")
+    assert watcher.scan() == []  # opening an app never creates a false agent
+    assert watcher.observation()["open_apps"] == ["Antigravity", "ChatGPT", "Claude"]
+    assert watcher.observation()["agents"] == []
+
+
 def test_the_observation_for_the_control_plane_is_metadata_only(tmp_path):
     """JARVIS publishes what it sees for the agent control plane (spideyy/agent-control-plane): kind, project, CPU use
     and which app's window - no window titles, folder paths, command lines or pids - and never HYATT company folders."""
@@ -322,9 +334,11 @@ def test_the_observation_for_the_control_plane_is_metadata_only(tmp_path):
                   Agent("Antigravity", 14, "", False)],
                  private=lambda p: ".account" in p)
     w._latest["at"] = 1764324000.0
+    w._latest["open_apps"] = ["Antigravity", "ChatGPT"]
     obs = w.observation()
     assert obs["schema"] == 1 and obs["observer"] == "jarvis" and obs["generated_at"].startswith("2025-11-28")
     assert obs["capabilities"]["screen_text"] is False
+    assert obs["open_apps"] == ["Antigravity", "ChatGPT"]
     kinds = {a["kind"]: a for a in obs["agents"]}
     assert set(kinds) == {"Claude Code", "Gemini CLI", "Antigravity"}  # the HYATT folder is left out
     assert kinds["Claude Code"] == {"kind": "Claude Code", "project": "Jarvis", "cpu_active": True, "window_app": "Claude", "window_visible": True}

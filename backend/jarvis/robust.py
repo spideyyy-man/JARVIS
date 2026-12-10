@@ -10,6 +10,8 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import threading
+import weakref
 from typing import Any
 
 import numpy as np
@@ -301,24 +303,61 @@ TOOL_HINTS = {
     "create_workflow": "automate every schedule recurring routine when",
     "remember": "remember note keep in mind my preference",
     "open_application": "open launch start app program application switch",
-    "open_url": "open website site url browser tab google youtube account",
+    "open_url": "open website site url browser tab google youtube account chrome edge",
+    "whatsapp_send": "whatsapp message text send tell msg",
+    "run_script": "change set setting script powershell convert do",
+    "windows_setting": "dark light mode theme accent colour color wallpaper background windows",
+    "whatsapp_contacts": "whatsapp contact contacts number who",
+    "project_report": "project projects progress status report last did working level update",
     "focus_window": "switch to window app bring front show go to alt tab",
     "wait_for_text": "wait until appears loaded finished ready",
     "save_as_workflow": "do that again every repeat routine save automate",
 }
 
 
+_TOOL_VECTOR_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_TOOL_VECTOR_CACHE_LOCK = threading.Lock()
+
+
+def _tool_vectors(task: str, tools: list, embedder, docs: list[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Cache static tool-definition embeddings per embedder; only embed the changing query per turn."""
+    signature = tuple((t.name, t.description, TOOL_HINTS.get(t.name, "")) for t in tools)
+    with _TOOL_VECTOR_CACHE_LOCK:
+        try:
+            cache = _TOOL_VECTOR_CACHE.get(embedder)
+        except TypeError:  # unusual, unhashable custom embedder: stay correct without caching
+            cache = None
+        if cache is not None and signature in cache:
+            return embedder.embed([task])[0], cache[signature]
+        vectors = embedder.embed([task] + docs)
+        query_vector, document_vectors = vectors[0], vectors[1:]
+        try:
+            cache = cache if cache is not None else {}
+            cache[signature] = document_vectors
+            if len(cache) > 16:  # agent-specific tool sets are few; keep the cache bounded
+                cache.pop(next(iter(cache)))
+            _TOOL_VECTOR_CACHE[embedder] = cache
+        except TypeError:
+            pass
+        return query_vector, document_vectors
+
+
 def rank_tools(task: str, tools: list, embedder) -> list[tuple]:
     """(tool, words shared with the request) for every tool, most relevant first."""
-    from .knowledge import tokenize
+    from .knowledge import lexical_scores, tokenize
 
     if not tools:
         return []
     docs = [re.sub(r"[_/()=,]", " ", f"{t.name}. {t.name}. {t.description} {TOOL_HINTS.get(t.name, '')}") for t in tools]  # split volume_up -> "volume up"
-    vecs = embedder.embed([task] + docs)
+    aliases = [re.sub(r"[_/()=,]", " ", f"{t.name} {TOOL_HINTS.get(t.name, '')}") for t in tools]
+    descriptions = [t.description for t in tools]
+    query_vector, document_vectors = _tool_vectors(task, tools, embedder, docs)
     words = set(tokenize(task))
-    overlap = np.array([len(words & set(tokenize(d))) for d in docs], dtype=np.float32)
-    scores = vecs[1:] @ vecs[0] + 0.12 * np.minimum(overlap, 4)  # shared vocabulary is strong evidence for a tool
+    overlap = np.array([len(words & set(tokenize(d))) for d in aliases], dtype=np.float32)
+    # Tool hints/name are curated intent aliases; descriptions are supporting evidence, not equal-weight noise.
+    lexical = 0.82 * np.asarray(lexical_scores(task, aliases)) + 0.18 * np.asarray(lexical_scores(task, descriptions))
+    semantic = np.maximum(0.0, document_vectors @ query_vector)
+    scores = 0.48 * semantic + 0.52 * lexical
     return [(tools[i], int(overlap[i])) for i in np.argsort(-scores)]
 
 

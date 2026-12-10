@@ -65,7 +65,7 @@ const win = () => window as unknown as Win;
 const recCtor = () => win().SpeechRecognition || win().webkitSpeechRecognition;
 const synth = () => win().speechSynthesis;
 
-const DEFAULTS: VoiceSettings = { wake_word: "jarvis", continuous: false, voice_name: "", rate: 1, speak_replies: true, language: "" };
+const DEFAULTS: VoiceSettings = { wake_word: "jarvis", continuous: false, voice_name: "", rate: 1, speak_replies: true, language: AUTO };
 
 /** Turn Markdown into plain speakable text. */
 export function speakable(md: string): string {
@@ -119,6 +119,7 @@ export class VoiceEngine {
     deps.on("voice.state", (e) => this.onLocalState(e));
     deps.on("voice.heard", (e) => this.onLocalHeard(e));
     deps.on("voice.say", (e) => this.say(String(e.text ?? ""))); // text the server has no voice for (e.g. Tamil)
+    deps.on("voice.timeout", (e) => this.onTimeout(e)); // cancel stale browser speech before the timeout notice
     deps.on("voice.stop", () => this.silence()); // the icon's pause button
   }
 
@@ -135,6 +136,20 @@ export class VoiceEngine {
     this.set({ phase: "listening", wakeHeardAt: Date.now(), interim: "Listening…", capturing: true });
     this.deps.report("listening");
   }
+  private onTimeout(e: Record<string, unknown>) {
+    // chat.done for the cancelled turn is intentionally marked interrupted; close its UI state here and
+    // invalidate every queued browser utterance before deciding which engine says the apology.
+    this.activeTurn = false;
+    this.ttsBuf = "";
+    this.silence();
+    this.set({ phase: "idle", replyStreaming: false });
+    this.deps.report("idle");
+    if (e.server_speaks) return; // the local Piper/MMS speaker says the notice itself
+    this.hushed = false; // timeout is a fresh system notice, not the paused answer
+    const notice = String(e.text ?? "").trim();
+    if (notice) this.say(notice);
+  }
+
   private onLocalState(e: Record<string, unknown>) {
     const st = String(e.state ?? "");
     if (!st) return;

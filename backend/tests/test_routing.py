@@ -37,6 +37,15 @@ TABLE = [
     ("what's on my calendar today?", "calendar_events"), ("do I have any meetings tomorrow?", "calendar_events"), ("schedule a meeting with Priya tomorrow at 3pm", "calendar_add"),
     ("check my email", "email_inbox"), ("read email 2", "email_read"), ("email sam@example.com saying the report is ready", "email_send"),
     ("generate an image of a red fox in the snow", "generate_image"), ("draw me a lighthouse", "generate_image"),
+    # named sites and browsers (2026-11-28): "open youtube in chrome" used to launch an app called "youtube in chrome"
+    ("open youtube in chrome", "open_url"), ("open gmail", "open_url"), ("open github in edge", "open_url"),
+    ("open the claude website", "open_url"), ("open claude in chrome", "open_url"), ("open claude", "open_application"),
+    ("open chrome", "open_application"),
+    # WhatsApp only when it is said; projects
+    ("send a whatsapp message to Amma saying I'll be late", "whatsapp_send"), ("whatsapp Ravi, I'm on my way", "whatsapp_send"),
+    ("message amma on whatsapp that I reached home", "whatsapp_send"), ("send Ravi a whatsapp saying call me", "whatsapp_send"),
+    ("tell me about current projects", "project_report"), ("what's the progress on the Jarvis project", "project_report"),
+    ("status of my projects", "project_report"), ("what projects are running", "running_projects"),
 ]
 
 NO_MATCH = ["what is the capital of France?", "tell me a joke", "find a good name for my startup"[:0] or "thanks", "why is the sky blue"]

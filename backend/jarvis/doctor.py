@@ -93,7 +93,7 @@ async def diagnose(app, online: bool = True) -> list[dict]:
         from .robust import select_tools
 
         tools = [t for t in app.tools.all() if t.name != "delegate"]
-        shown = select_tools("check my computer and my files", tools, app.embedder, s.max_tools, {"list_tools", "create_plan", "update_plan"})
+        shown = select_tools("check my computer and my files", tools, app.tool_embedder, s.max_tools, {"list_tools", "create_plan", "update_plan"})
         chars = len(AGENTS["assistant"].prompt) + len(COMMON_RULES) + sum(len(json.dumps(lean_spec(t))) for t in shown)
         tokens = int(chars / 3.3)
         out.append(_r("Prompt size", OK if tokens < 2500 else WARN,
