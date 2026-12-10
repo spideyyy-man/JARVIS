@@ -11,6 +11,7 @@ tool can turn them on:
 from __future__ import annotations
 
 import platform
+import re
 import shutil
 import subprocess
 import threading
@@ -203,6 +204,84 @@ def system_control(ctx: ToolContext, action: str, value: int = 0) -> dict:
     return {"done": action, "value": value}
 
 
+# ------------------------------------------------------------------ Windows settings: dark/light mode, accent colour, wallpaper
+# Exact, tested registry steps for the settings people ask for most, so they work whatever the model knows
+# (2026-12-07: the 4B model's own scripts set the wrong keys for both "accent colour" and "dark mode").
+SETTINGS = ["dark_mode", "light_mode", "accent_color", "wallpaper"]
+COLOR_NAMES = {"red": "#e81123", "green": "#10893e", "blue": "#0078d4", "yellow": "#ffb900", "orange": "#f7630c",
+               "purple": "#744da9", "violet": "#8764b8", "pink": "#e3008c", "teal": "#00b7c3", "cyan": "#00b7c3",
+               "black": "#000000", "white": "#ffffff", "grey": "#7a7574", "gray": "#7a7574", "brown": "#8e562e",
+               "navy": "#002050", "gold": "#ca5010", "lime": "#7cbb00", "magenta": "#bf0077"}
+PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+
+
+def parse_color(value: str) -> tuple[int, int, int]:
+    v = COLOR_NAMES.get((value or "").strip().lower(), (value or "").strip())
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", v)
+    if not m:
+        raise ValueError(f"Unknown colour '{value}'. Say a colour name ({', '.join(sorted(COLOR_NAMES))}) or a hex code like #22aa55.")
+    h = m.group(1)
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def windows_setting_plan(setting: str, value: str = "") -> list[tuple]:
+    """Steps as data: ("reg", HKCU subkey, name, "dword"|"sz", value), ("wallpaper", path) and ("broadcast", area)."""
+    if setting not in SETTINGS:
+        raise ValueError(f"Unknown setting '{setting}'. Available: {', '.join(SETTINGS)}")
+    if setting in ("dark_mode", "light_mode"):
+        light = 1 if setting == "light_mode" else 0
+        return [("reg", PERSONALIZE, "AppsUseLightTheme", "dword", light), ("reg", PERSONALIZE, "SystemUsesLightTheme", "dword", light),
+                ("broadcast", "ImmersiveColorSet")]
+    r, g, b = parse_color(value) if setting == "accent_color" or not re.search(r"[\\/.]", value or "") else (0, 0, 0)
+    if setting == "accent_color":
+        abgr, argb = 0xFF000000 | b << 16 | g << 8 | r, 0xC4000000 | r << 16 | g << 8 | b
+        return [("reg", r"Control Panel\Desktop", "AutoColorization", "sz", "0"),  # stop Windows picking it from the wallpaper
+                ("reg", r"Software\Microsoft\Windows\DWM", "AccentColor", "dword", abgr),
+                ("reg", r"Software\Microsoft\Windows\DWM", "ColorizationColor", "dword", argb),
+                ("reg", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "AccentColorMenu", "dword", abgr),
+                ("reg", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "StartColorMenu", "dword", abgr),
+                ("broadcast", "ImmersiveColorSet")]
+    if re.search(r"[\\/.]", value or ""):  # an image file (resolved and checked by windows_setting)
+        return [("wallpaper", value)]
+    return [("reg", r"Control Panel\Colors", "Background", "sz", f"{r} {g} {b}"), ("wallpaper", "")]  # a plain colour
+
+
+def windows_setting(ctx: ToolContext, setting: str, value: str = "") -> dict:
+    if SYSTEM != "Windows":
+        raise RuntimeError("Windows settings can only be changed on Windows")
+    import ctypes
+    import winreg
+
+    if setting == "wallpaper" and re.search(r"[\\/.]", value or ""):
+        path = ctx.app.guard.resolve(value)  # only pictures inside the allowed folders
+        if path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".bmp") or not path.is_file():
+            raise ValueError(f"Not a picture file: {path}")
+        value = str(path)
+    before = {}
+    for step in windows_setting_plan(setting, value):
+        if step[0] == "reg":
+            _kind, sub, name, typ, val = step
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, sub, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                try:
+                    before[name] = winreg.QueryValueEx(k, name)[0]
+                except OSError:
+                    before[name] = None
+                winreg.SetValueEx(k, name, 0, winreg.REG_DWORD if typ == "dword" else winreg.REG_SZ, val)
+        elif step[0] == "wallpaper":
+            if not ctypes.windll.user32.SystemParametersInfoW(20, 0, step[1], 3):  # SPI_SETDESKWALLPAPER, save + notify
+                raise RuntimeError("Windows did not accept the wallpaper")
+        else:  # tell open apps and the taskbar to re-read the colours now
+            ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, step[1], 2, 1000, None)  # <=1 s per busy window
+    return {"done": setting, "value": value, "before": before}
+
+
+def _setting_preview(a: dict) -> str:
+    windows_setting_plan(a["setting"], a.get("value", ""))  # refuses unknown settings or colours before asking
+    return {"dark_mode": "Switch Windows to dark mode", "light_mode": "Switch Windows to light mode",
+            "accent_color": f"Set the Windows accent colour to {a.get('value')}",
+            "wallpaper": f"Set the desktop wallpaper to {a.get('value')}"}[a["setting"]]
+
+
 # ------------------------------------------------------------------ screen reading (OCR)
 def capture_screen():
     """Returns a PIL image of the whole desktop."""
@@ -390,6 +469,10 @@ def register(reg: ToolRegistry, app) -> None:
     reg.register(Tool("system_control", "Change a system setting: volume_up/volume_down (value = steps), volume_mute, media_play_pause, media_next, media_previous, set_brightness (value = 0-100), lock_screen.",
                       {"action": {"type": "string", "enum": ACTIONS}, "value": I}, system_control, required=["action"], level=C, trust_eligible=True,
                       preview=lambda a: (system_control_plan(a["action"], a.get("value", 0)), f"System setting: {a['action'].replace('_', ' ')}" + (f" ({a['value']})" if a.get("value") else ""))[1]))
+    reg.register(Tool("windows_setting", "Change a Windows look setting exactly: dark_mode, light_mode, accent_color (value = colour "
+                      "name or #hex), wallpaper (value = a colour, or a picture's path). Prefer this over run_script for these.",
+                      {"setting": {"type": "string", "enum": SETTINGS}, "value": S}, windows_setting, required=["setting"], level=C,
+                      trust_eligible=True, preview=_setting_preview))
     reg.register(Tool("click_text", "Click a button, link or menu item by the words visible on it. The screen is re-read at the moment of clicking.",
                       {"text": S, "occurrence": I, "button": btn, "double": B}, click_text, required=["text"], level=C, timeout=60,
                       preview=gated(["screen_access", "desktop_control"], lambda a: f"{'Double-click' if a.get('double') else 'Click'} ({a.get('button', 'left')}) the on-screen text \"{a['text']}\"" + (f" (match #{a['occurrence']})" if a.get("occurrence", 1) > 1 else ""))))

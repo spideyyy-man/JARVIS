@@ -41,6 +41,40 @@ def test_task_resumes_after_approval_and_finishes(home, tmp_path):
     assert any("was approved and executed" in m["content"] for m in cont if m["role"] == "user") and "Continue the original task" in cont[-1]["content"]
 
 
+
+def test_continuation_reuses_root_task_and_accepts_descendant_approval_evidence(home, tmp_path):
+    target = home / "planned.txt"
+    llm = ScriptedLLM([
+        ("", [("create_plan", {"title": "Create file", "steps": [{"title": "Write file", "required_tool": "write_file"}]})]),
+        ("", [("delegate", {"agent": "computer", "task": f"create {target} containing done"})]),
+        ("", [("write_file", {"path": str(target), "content": "done"})]),
+        ("Waiting for approval.", []),
+        ("The file write is waiting for approval.", []),
+        ("", [("update_plan", {"step": 1, "status": "done"})]),
+        ("The file was created and the plan is complete.", []),
+    ])
+    j = make(home, tmp_path, providers=[llm])
+
+    async def scenario():
+        first = await j.chat("Create planned.txt and confirm it was written", "c-plan-resume")
+        assert first["pending_approvals"] and not target.exists()
+        root_task_id = first["task_id"]
+        approval_id = first["pending_approvals"][0]
+        await j.executor.decide(approval_id, True)
+        await j.idle()
+        return root_task_id, approval_id
+
+    root_task_id, approval_id = run(scenario())
+    root = j.db.one("SELECT status, plan FROM tasks WHERE id=?", (root_task_id,))
+    approval = j.db.one("SELECT task_id, status FROM approvals WHERE id=?", (approval_id,))
+    child = j.db.one("SELECT parent_id FROM tasks WHERE id=?", (approval["task_id"],))
+    assistant = j.db.query("SELECT meta FROM messages WHERE conversation_id='c-plan-resume' AND role='assistant' ORDER BY created")
+    assert root["status"] == "done" and root["plan"][0]["status"] == "done"
+    assert root["plan"][0]["evidence_id"] == approval_id
+    assert approval["status"] == "executed" and child["parent_id"] == root_task_id
+    assert [m["meta"]["task_id"] for m in assistant] == [root_task_id, root_task_id]
+    assert target.read_text() == "done"
+
 def test_no_continuation_for_rule_engine_or_when_disabled(jarvis, home, tmp_path):
     async def scenario(j):
         r = await j.chat("organize my downloads folder", "c1")
@@ -221,17 +255,21 @@ def test_save_what_was_just_done_as_a_scheduled_workflow(jarvis, home):
     assert run(jarvis.automation.run(wf["id"]))["status"] == "succeeded"
 
 
-def test_auto_memory_learns_statements_not_questions_or_commands(jarvis):
+def test_auto_memory_queues_statements_until_owner_approval(jarvis):
     run(jarvis.chat("By the way, I prefer answers in bullet points. My manager is Priya."))
     run(jarvis.chat("what is my computer doing?"))
     run(jarvis.chat("find my budget spreadsheet"))
     run(jarvis.chat("I prefer answers in bullet points."))  # duplicate
-    mems = [m["content"] for m in jarvis.memory.all()]
-    assert len(mems) == 2 and any("bullet points" in m for m in mems) and any("Priya" in m for m in mems)
-    assert "Priya" in run(jarvis.chat("what do you remember about my manager"))["text"]
+    assert jarvis.memory.all() == []  # inferred knowledge is not active
+    pending = jarvis.memory.pending()
+    assert len(pending) == 2 and any("bullet points" in m["content"] for m in pending) and any("Priya" in m["content"] for m in pending)
+    assert jarvis.memory.recall("who is my manager") == []
+    approved = next(m for m in pending if "Priya" in m["content"])
+    jarvis.memory.review(approved["id"], "approve", "Owner approved")
+    assert "Priya" in jarvis.memory.recall("who is my manager")[0]["content"]
     jarvis.db.set_setting("auto_memory", False)
     run(jarvis.chat("I always work late on Fridays."))
-    assert len(jarvis.memory.all()) == 2
+    assert len(jarvis.memory.pending()) == 1  # the other suggestion remains pending; disabled learning adds none
 
 
 def test_flat_mode_does_the_job_in_two_model_calls_instead_of_four(home, tmp_path):

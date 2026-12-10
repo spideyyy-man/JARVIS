@@ -43,6 +43,9 @@ AGENT_KINDS: list[tuple[str, str, str | None, str | None, bool]] = [
 _KINDS = [(k, re.compile(n, re.I), re.compile(m, re.I) if m else None, re.compile(x, re.I) if x else None, merge)
           for k, n, m, x, merge in AGENT_KINDS]
 CANDIDATE_NAMES = re.compile(r"^(claude|codex|node|gemini|language_server.*|aider|pythonw?|opencode|cursor-agent|goose)(\.exe)?$", re.I)
+# These are app windows, not agent processes. Report their presence separately so a missing hook is visible without
+# counting an idle/open app as work.
+OPEN_APP_PROCESS_NAMES = {"chatgpt": "ChatGPT", "claude": "Claude", "antigravity": "Antigravity"}
 MERGE_BY_FOLDER = {k for k, *_rest, merge in AGENT_KINDS if merge}
 
 # Folders that say nothing about the project: program files, app data, temp, the tools' own config folders.
@@ -327,7 +330,9 @@ class WorkspaceWatcher:
                     a.window_app = re.sub(r"\.exe$", "", procs.get(p, ("", 0))[0], flags=re.I)
                     break
                 p, hops = procs.get(p, ("", 0))[1], hops + 1
-        self._latest = {"agents": out, "at": time.time()}
+        open_apps = sorted({OPEN_APP_PROCESS_NAMES.get(procs.get(pid, ("", 0))[0].casefold().removesuffix(".exe"))
+                            for pid in windows} - {None})
+        self._latest = {"agents": out, "open_apps": open_apps, "at": time.time()}
         return out
 
     def observation(self) -> dict:
@@ -353,6 +358,7 @@ class WorkspaceWatcher:
                 "generated_at": datetime.fromtimestamp(at or time.time(), timezone.utc).isoformat(),
                 "scan_every_s": self.every,
                 "capabilities": {"process_scan": True, "window_presence": bool(sys.platform == "win32"), "screen_text": False},
+                "open_apps": list(self._latest.get("open_apps", [])),
                 "agents": agents}
 
     def publish(self, path: str) -> None:

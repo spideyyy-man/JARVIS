@@ -89,6 +89,38 @@ def test_server_speaks_the_reply_sentence_by_sentence_while_it_streams(home, tmp
     j.db.close()
 
 
+def test_voice_reply_is_cancelled_at_deadline_and_stale_audio_is_dropped(home, tmp_path):
+    j = _voice_app(home, tmp_path, "This answer must never arrive.")
+    speaker = FakeSpeaker()
+    svc = VoiceService(j, speaker=speaker)
+    svc.RESPONSE_TIMEOUT = 0.01
+    result = run(svc.handle("Explain something slowly", "en"))
+    assert result["timeout"] is True
+    assert result["text"] == "Sorry, I was too slow to catch that. Please say it again."
+    assert speaker.stopped == 1
+    assert speaker.said == [result["text"]]
+    j.db.close()
+
+
+def test_browser_voice_gets_timeout_notice_when_server_has_no_matching_voice(home, tmp_path):
+    j = _voice_app(home, tmp_path, "This answer must never arrive.")
+    speaker = FakeSpeaker(langs=("en",))
+    svc = VoiceService(j, speaker=speaker)
+    svc.RESPONSE_TIMEOUT = 0.01
+    q = j.bus.subscribe()
+    result = run(svc.handle("தமிழில் பதில் சொல்லு", "ta"))
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert result["timeout"] is True
+    assert speaker.said == []
+    timeout_events = [e for e in events if e["type"] == "voice.timeout"]
+    assert timeout_events and timeout_events[0].get("text")
+    assert timeout_events[0].get("server_speaks") is False
+    assert not [e for e in events if e["type"] == "voice.say"]  # timeout event owns cancellation + notice
+    j.db.close()
+
+
 def test_without_a_voice_for_the_language_the_window_says_it(home, tmp_path):
     j = _voice_app(home, tmp_path, "இந்தியாவின் தலைநகரம் புது தில்லி.")
     speaker = FakeSpeaker(langs=("en",))  # like the owner's laptop: no Tamil voice installed in Windows
@@ -109,6 +141,48 @@ def test_replies_are_not_spoken_when_the_user_turned_speaking_off(home, tmp_path
     speaker = FakeSpeaker()
     run(VoiceService(j, speaker=speaker).handle("hello there", "en"))
     assert speaker.said == []
+    j.db.close()
+
+
+def test_proactive_announcement_never_queues_behind_active_voice_reply(home, tmp_path):
+    j = _voice_app(home, tmp_path, "x")
+    speaker = FakeSpeaker()
+    svc = VoiceService(j, speaker=speaker)
+    speaker.speaking = True
+    assert svc.say_aloud("A reminder is due.") is False
+    assert speaker.said == []
+    speaker.speaking = False
+
+    class PendingFuture:
+        def done(self):
+            return False
+        def cancel(self):
+            return True
+
+    pending = PendingFuture()
+    with svc._tasks_lock:
+        svc._tasks.add(pending)
+    assert svc.say_aloud("An event is starting.") is False
+    assert speaker.said == []
+    j.db.close()
+
+
+def test_wake_word_cancels_active_voice_response_task(home, tmp_path):
+    j = _voice_app(home, tmp_path, "x")
+    svc = VoiceService(j, speaker=FakeSpeaker())
+
+    class PendingFuture:
+        cancelled = False
+        def done(self):
+            return False
+        def cancel(self):
+            self.cancelled = True
+            return True
+
+    pending = PendingFuture()
+    svc._tasks.add(pending)
+    svc._event("voice.wake", {"trigger": "wake word"})
+    assert pending.cancelled is True
     j.db.close()
 
 

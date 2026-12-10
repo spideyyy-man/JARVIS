@@ -192,6 +192,31 @@ TA_APPS = {"குரோம்": "chrome", "க்ரோம்": "chrome", "எ�
            "டெலிகிராம்": "telegram", "கேமரா": "camera", "செட்டிங்ஸ்": "settings", "அமைப்புகள்": "settings", "எக்ஸ்ப்ளோரர்": "explorer",
            "ஃபைல் எக்ஸ்ப்ளோரர்": "explorer", "பைல் எக்ஸ்ப்ளோரர்": "explorer", "பெயிண்ட்": "paint", "டெர்மினல்": "terminal",
            "விஎஸ் கோட்": "code", "வி எஸ் கோட்": "code", "ஜூம்": "zoom", "டீம்ஸ்": "teams", "ஃபயர்பாக்ஸ்": "firefox", "விஎல்சி": "vlc", "வி எல் சி": "vlc"}
+# sites that also have a desktop app: "open claude" opens the app; "open claude in chrome" / "claude website" the site
+SITES_WITH_APPS = {"claude", "chatgpt", "gemini", "outlook", "figma", "notion", "canva", "netflix"}
+
+
+def _site_names(with_apps: bool) -> str:
+    from ..tools.system import SITES
+
+    return "|".join(re.escape(k) for k in sorted(SITES, key=len, reverse=True) if (k in SITES_WITH_APPS) == with_apps)
+
+
+SITE_NAMES = _site_names(False)
+APP_SITE_NAMES = _site_names(True)
+# "... in chrome", "on my browser", "in my account": the browser word picks Chrome/Edge (their last-used profile)
+# "in google" means Google Chrome here ("open instagram inside google on my account"); "on my account" may follow
+BROWSER_WORDS = (r"(?:in|inside|on|using|with|through)\s+(?:the\s+|my\s+|your\s+|a\s+)?(?:new\s+)?"
+                 r"(browser|account|tab|google chrome|chrome|google|microsoft edge|edge)(?:\s+(?:browser|account))?"
+                 r"(?:\s+(?:in|on|with)\s+(?:my|the)\s+(?:own\s+)?(?:account|profile|login))?")
+BROWSER_TAIL = r"(?:\s+" + BROWSER_WORDS + r")?\s*[.!]?$"
+
+
+def browser_word(word: str | None) -> str:
+    w = (word or "").lower()
+    return "chrome" if "chrome" in w or w == "google" else "edge" if "edge" in w else ""
+
+
 TA_SITES = {"யூடியூப்": "youtube.com", "யூட்யூப்": "youtube.com", "ஜிமெயில்": "gmail.com", "கூகுள்": "google.com", "விக்கிபீடியா": "wikipedia.org"}
 _TA_SOUND = r"(?:சத்த|ஒலி|சவுண்ட|வால்யூம|volume|sound)"
 _TA_SONG = r"(?:பாட்டு|பாட்ட|பாடல|மியூசிக்|இசை|வீடியோ|song|music|video)"
@@ -546,6 +571,17 @@ RULES: list[Rule] = [
     *EVERYDAY_RULES,
     R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:schedule|add|book|put|create|set up)\b.*\b(meeting|event|appointment|call|lunch|dinner|interview|session|class|calendar)\b", _calendar_add, whole=True),
     R("orchestrator", r"\b(my|the) (calendar|agenda|schedule)\b|\b(any|what|which|do i have)\b.*\b(meetings?|appointments?|events?)\b|\bwhat (do i have|is planned|am i doing) (today|tomorrow|this week)\b", _calendar_view),
+    # WhatsApp: only when the request says WhatsApp ("message Ravi ..." alone may mean email or SMS - the model decides)
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?send\s+(?:a\s+)?(?:whats\s?app|wa)(?:\s+message|\s+msg|\s+text)?\s+to\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b|\bwith\b)\s*(.+)$",
+      lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?send\s+(.+?)\s+an?\s+(?:whats\s?app|wa)(?:\s+message|\s+msg)?\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
+      lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:whats\s?app|message|text|msg|tell)\s+(.+?)\s+(?:on|in|via|over)\s+whats\s?app\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)?\s*(.+)$",
+      lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?whats\s?app\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
+      lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
+    R("orchestrator", r"\b(?:find|search|look up|do i have)\b.{0,20}\b(?:whats\s?app)\s+contacts?\s+(?:for|named|called)?\s*(.+?)\s*[?.!]?$",
+      lambda t, m, e: ("whatsapp_contacts", {"name": m.group(1)})),
     R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:send\s+(?:an?\s+)?e-?mail\s+to|e-?mail)\s+([^\s,]+@[^\s,]+)\s*(?:with (?:the )?subject\s+[\"']?(.+?)[\"']?\s+)?(?:saying|that says|telling (?:him|her|them)(?: that)?|:|about)\s*(.+)$",
       lambda t, m, e: ("email_send", {"to": m.group(1).rstrip(".,:"), "subject": (m.group(2) or " ".join(m.group(3).split()[:7])).strip(" .").capitalize(), "body": m.group(3).strip()}), whole=True),
     R("orchestrator", r"\b(?:read|open|show)\s+(?:e-?mail|message|mail)\s+(?:number\s+|#)?(\d+)\b", lambda t, m, e: ("email_read", {"id": m.group(1)})),
@@ -565,6 +601,17 @@ RULES: list[Rule] = [
     R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?copy\s+[\"'“]?(.+?)[\"'”]?\s+to\s+(?:the\s+|my\s+)?clipboard", lambda t, m, e: ("clipboard_write", {"text": m.group(1)}), whole=True),
     R("computer", r"\b(what'?s|what is|read|describe)\b.*\bon\b.*\bscreen\b|\bwhat am i looking at\b|\b(explain|read)\b.*\b(error|dialog|message)\b.*\bscreen\b|\bread (my |the )?screen\b", lambda t, m, e: ("screen_read", {})),
     R("computer", r"\b(what|which|list|show)\b.*\bwindows\b.*\b(open|running)?\b|\bopen windows\b", lambda t, m, e: ("list_windows", {})),
+    # Windows look settings (exact registry steps in desktop.windows_setting): dark/light mode, accent colour, wallpaper
+    R("computer", r"\b(?:switch|turn|change|set|go|put|enable|use|activate)\b.{0,25}?\b(dark|light|night)\s+(?:mode|theme)\b(?:\s+(on|off))?"
+      r"|^\s*(?:jarvis[,\s]+)?(dark|light)\s+(?:mode|theme)(?:\s+(on|off|please))?\s*[.!]?$",
+      lambda t, m, e: ("windows_setting", {"setting": "light_mode" if ((m.group(1) or m.group(3) or "").lower() == "light")
+                                           != bool(re.search(r"\b(off|disable)\b", t, re.I)) else "dark_mode"})),
+    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:change|set|make|switch)\s+(?:the\s+|my\s+)?(?:windows\s+|system\s+|theme\s+|laptop\s+)?"
+      r"(?:accent\s+)?colou?r\s+(?:to\s+|into\s+)?(#?[0-9a-z]+)\s*[.!]?$",
+      lambda t, m, e: ("windows_setting", {"setting": "accent_color", "value": m.group(1)}), whole=True),
+    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:change|set|make)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|desktop\s+background)\s+"
+      r"(?:to\s+|into\s+)?(.+?)\s*[.!]?$",
+      lambda t, m, e: ("windows_setting", {"setting": "wallpaper", "value": m.group(1).strip("\"'")}), whole=True),
     R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:(?:switch to|focus(?: on)?|bring up)\s+(?:the\s+)?(.+?)(?:\s+(?:window|app|application))?|(?:go to|show me|show)\s+(?:the\s+)?(.+?)\s+(?:window|app|application))\s*[.!]?$",
       lambda t, m, e: ("focus_window", {"title": m.group(1) or m.group(2)}), whole=True),
     R("computer", r"\b(which|what) (window|app|application|program)\b.*\b(active|open|focused|using|in front)\b|\bactive window\b", lambda t, m, e: ("active_window", {})),
@@ -576,8 +623,17 @@ RULES: list[Rule] = [
     R("computer", r"\b(pause|resume|play)\b.*\b(music|song|video|playback|media)\b", lambda t, m, e: ("system_control", {"action": "media_play_pause"})),
     R("computer", r"\b(next|skip)\b.*\b(song|track)\b", lambda t, m, e: ("system_control", {"action": "media_next"})),
     R("computer", r"\bprevious (song|track)\b", lambda t, m, e: ("system_control", {"action": "media_previous"})),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit)\s+((?:https?://|www\.)\S+|[\w\-]+(?:\.[\w\-]+)*\.(?:com|org|net|io|dev|ai|app|co|edu|gov|in|uk)(?:/\S*)?)(?:\s+(?:in|on)\s+(?:the|my|your|a)\s+(?:new\s+)?(?:browser|account|tab|chrome|edge))?\s*[.!]?$",
-      lambda t, m, e: ("open_url", {"url": m.group(1)}), whole=True),  # the user's own browser (signed in)
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit)\s+((?:https?://|www\.)\S+|[\w\-]+(?:\.[\w\-]+)*\.(?:com|org|net|io|dev|ai|app|co|edu|gov|in|uk)(?:/\S*)?)" + BROWSER_TAIL,
+      lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),  # the user's own browser (signed in)
+    # a well-known site by name, optionally in a named browser: "open youtube in chrome" (its last-used profile = their account)
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + SITE_NAMES + r")(?:\s+(?:website|site|page))?" + BROWSER_TAIL,
+      lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),
+    # a site that is also an app only with "website" or a browser named; otherwise open_application below takes it
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
+      + r")(?:\s+(?:website|site|page))?\s+" + BROWSER_WORDS + r"\s*[.!]?$",
+      lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),
+    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
+      + r")\s+(?:website|site)\s*[.!]?$", lambda t, m, e: ("open_url", {"url": m.group(1)}), whole=True),
     # a page on this computer (e.g. one JARVIS just wrote): "open file:///C:/x/hello.html in your browser and tell me what it shows"
     R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|show|view|run|load)\s+(file:///\S+?|[A-Za-z]:[\\/]\S+?\.html?)(?:\s+in\s+(?:the|your|my)\s+browser)?(?:\s+and\s+.*)?\s*[.!?]?$",
       lambda t, m, e: ("browser_open", {"url": m.group(1)}), whole=True),
@@ -609,6 +665,16 @@ RULES: list[Rule] = [
     R("knowledge", r"\b(search|find)\b.*\b(previous|past|earlier|old)?\s*conversations?\b(?:\s+(?:for|about))?\s*(.*)$|\bdid we (talk|discuss)\w*( about)?\s+(.+)$", lambda t, m, e: ("conversation_search", {"query": (m.group(3) or m.group(6) or t).strip()})),
     R("knowledge", r"\bsave (?:a |this )?note:?\s+(.+)$", lambda t, m, e: ("save_note", {"title": m.group(1)[:50], "text": m.group(1)})),
     # monitoring
+    # project report (before "which projects are running"): progress, what was done last, how far it has got
+    R("orchestrator", r"\b(?:status|progress|update|report)\s+(?:of|on|for)\s+(?:the\s+|my\s+)?(?!(?:my|the|all|current|running)\b)(.+?)(?:\s+project)?\s*[?.!]?$"
+      r"|\bhow(?:'s| is)\s+(?:the\s+|my\s+)?(?!(?:my|the|all|current|it|that|this|everything)\b)(.+?)(?:\s+project)?\s+(?:going|coming along|progressing)\b",
+      lambda t, m, e: None if re.search(r"\b(projects|everything|all)\b", m.group(1) or m.group(2) or "", re.I)
+      else ("project_report", {"name": (m.group(1) or m.group(2)).strip()})),
+    R("orchestrator", r"\b(?:tell me|brief me|update me|talk me through|give me (?:an? )?(?:update|report|rundown|overview))\b.{0,25}\bprojects?\b"
+      r"|\bprojects?\b.{0,25}\b(?:progress|status|report|update|summary|rundown|overview)\b"
+      r"|\b(?:progress|status|report|update|summary|rundown|overview)\b.{0,15}\bprojects\b"
+      r"|\bwhat did i (?:do|work on|change)\b.{0,20}\b(?:last|recently|yesterday|today|lately)\b|\bwhere (?:am|was) i\b.{0,20}\bprojects?\b",
+      lambda t, m, e: ("project_report", {})),
     # before "what's running" (processes): "which projects are running", "how many AIs are working", "what are my agents doing"
     R("monitoring", r"\b(projects?|agents|ais|a\.i\.s|claude|codex|gemini|antigravity)\b.{0,30}\b(running|working|active|busy|doing)\b(?!\s+(?:the\s+)?tests?\b)"
       r"|\bhow many (?:ai|ais|agents|claudes?|sessions)\b|\bwhat (?:are|is) (?:my|the) (?:ai|ais|agents)\b|\b(?:running|active|current) projects\b",
@@ -678,6 +744,25 @@ def match_rules(text: str, env: Env, agent: str | None = None, allow_whole: bool
     return None
 
 
+# A high-confidence subset of declarative/personal statements. These are not commands, and a rule-only
+# fallback should acknowledge them rather than dump the entire offline capability catalogue.
+_PERSONAL_STATEMENT = re.compile(
+    r"^\s*(?:i\s+(?:prefer|like|love|enjoy|dislike|hate|use|usually|often|always|never|study|work|live)\b"
+    r"|i\s+don['?]t\s+(?:like|enjoy|prefer)\b"
+    r"|my\s+(?:name|preference|favourite|favorite)\s+(?:is|are)\b"
+    r"|you\s+can\s+call\s+me\b"
+    r"|call\s+me\s+[A-Za-z])", re.I,
+)
+
+
+def _statement_ack(text: str) -> str | None:
+    """Acknowledge a clear personal statement; never mistake an open question/request for one."""
+    clean = strip_context(text).strip()
+    if not clean or "?" in clean or not _PERSONAL_STATEMENT.match(clean):
+        return None
+    return "Got it. Thanks for telling me."
+
+
 class OfflineProvider:
     name = "offline"
     model = "rule-engine"
@@ -717,6 +802,8 @@ class OfflineProvider:
             for pattern, reply in SMALL_TALK:
                 if re.search(pattern, text, re.I):
                     return LLMResponse(text=reply())
+            if ack := _statement_ack(text):
+                return LLMResponse(text=ack)
             return LLMResponse(text=f"I couldn't map that to something I can do offline.\n\n{CAPABILITIES}\n\n{OFFLINE_NOTE}")
         if agent != "orchestrator":
             hit = match_rules(text, self.env, agent)
@@ -742,6 +829,8 @@ class OfflineProvider:
         for pattern, reply in SMALL_TALK:
             if re.search(pattern, text, re.I):
                 return LLMResponse(text=reply())
+        if ack := _statement_ack(text):
+            return LLMResponse(text=ack)
         if re.search(r"\bplan\b|\broadmap\b", text, re.I) and "create_plan" in available:
             goal = _clean(text, r"^(please )?(create|make|write|draft|build|give me)( me)?( a| an)?", r"\b(multi-step |development |implementation |project )*plan\b( for| to)?")
             return LLMResponse(tool_calls=[ToolCall(self._id(), "create_plan", {"title": f"Plan: {goal or 'project'}", "steps": plan_steps(goal or "the project", None)})])
@@ -1210,6 +1299,10 @@ def _r_weather_ta(d) -> str:
 
 RENDERERS: dict[str, Callable] = {
     "running_projects": lambda d, q, t: d.get("summary") or "No AI agents are running on your projects right now.",
+    "project_report": lambda d, q, t: d.get("summary") or "No project activity to report.",
+    "windows_setting": lambda d, q, t: {"dark_mode": "Dark mode is on.", "light_mode": "Light mode is on.", "accent_color": f"Accent colour set to {d.get('value')}.", "wallpaper": "Wallpaper changed."}.get(d.get("done"), "Done."),
+    "whatsapp_send": lambda d, q, t: f"Sent to {d.get('sent_to')} on WhatsApp.",
+    "whatsapp_contacts": lambda d, q, t: ("WhatsApp contacts matching " + repr(d.get("query")) + ": " + ", ".join(d["matches"]) + ".") if d.get("matches") else f"No saved WhatsApp contact matches {d.get('query')}.",
     "calendar_events": _r_calendar,
     "calendar_add": lambda d, q, t: f"Added \"{d['title']}\" on {d['start']} ({d['duration_minutes']} min). I'll remind you shortly before it starts.",
     "calendar_remove": lambda d, q, t: "Removed that event.",
@@ -1284,6 +1377,6 @@ RENDERERS: dict[str, Callable] = {
     "create_workflow": lambda d, q, t: f"Workflow \"{d['name']}\" created (`{d['id']}`).",
     "conversation_search": lambda d, q, t: ("\n".join(f"- {m['title']}: {m['snippet']}" for m in d["matches"]) or "No earlier conversation matches that."),
     "open_application": lambda d, q, t: (f"Switching to {d['focused']}." if d.get("already_open") else f"Opening {d.get('opened') or ' '.join(d['launched'])}."),
-    "open_url": lambda d, q, t: f"Opening {d.get('opened')} in your browser.",
+    "open_url": lambda d, q, t: f"Opening {d.get('opened')} in " + (f"{d['browser']} ({d['profile']})." if d.get('browser') else "your browser."),
     "save_note": lambda d, q, t: f"Saved the note \"{d['title']}\" to the '{d['space']}' space.",
 }

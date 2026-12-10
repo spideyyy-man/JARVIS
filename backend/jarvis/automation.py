@@ -169,14 +169,23 @@ class AutomationEngine:
                 i += 1
                 continue
             result = ToolResult(False, error="not run")
-            retries = int(step.get("retries", 0))
+            tool = self.app.tools.get(step.get("tool", ""))
+            requested_retries = max(0, min(5, int(step.get("retries", 0))))
+            retry_safe = bool(tool and tool.retry_safe and tool.level is Level.READ
+                              and not tool.outbound and not tool.writes_memory)
+            retries = requested_retries if retry_safe else 0
+            if requested_retries and not retry_safe:
+                entry["retry_policy"] = "disabled: operation not explicitly repeatable"
             for attempt in range(retries + 1):
                 entry["attempts"] = attempt + 1
                 result = await self._run_step(wf, run, step, i, context)
                 if result.ok or result.pending:
                     break
+                if (result.error or "").startswith(("Blocked by security policy:", "Invalid arguments", "Unknown tool", "Denied by user")):
+                    break
                 if attempt < retries:
-                    await asyncio.sleep(float(step.get("retry_delay", 1)) * (2 ** attempt))
+                    delay = max(0.0, min(30.0, float(step.get("retry_delay", 1)) * (2 ** attempt)))
+                    await asyncio.sleep(delay)
             entry["duration_s"] = round(time.time() - entry["started"], 3)
             if result.pending:
                 entry.update(status="waiting_approval", detail=f"approval {result.approval_id}")

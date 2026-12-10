@@ -50,7 +50,9 @@ def test_agent_completes_despite_a_sloppy_model(home, tmp_path):
     assert r["text"] == "Your top memory user was found." and not r["errors"]
     assert [t["tool"] for t in r["tools"]] == ["list_processes", "delegate"]
     sub = j.db.one("SELECT trace FROM tasks WHERE agent='monitoring'")
-    assert sub["trace"][0]["repaired"] and sub["trace"][1] == {"step": 1, "tool": "list_processes", "args": {"sort_by": "memory", "limit": 3}}
+    calls = [entry for entry in sub["trace"] if "kind" not in entry]
+    assert calls[0]["repaired"] and calls[1] == {"step": 1, "tool": "list_processes", "args": {"sort_by": "memory", "limit": 3}}
+    assert any(entry.get("kind") == "batch_finished" for entry in sub["trace"])
     assert "```" not in j.db.one("SELECT content FROM messages WHERE role='assistant'")["content"]
 
 
@@ -188,3 +190,66 @@ def test_local_models_get_a_lean_prompt_and_a_non_streaming_retry(home, tmp_path
     j2.db.set_setting("fast_path", False)
     run(j2.chat("please look at the big notes file for me"))
     assert len(llm.seen[1]["messages"][-1]["results"][0]["content"]) < 3200
+
+
+def test_tool_ranking_uses_intent_aliases_and_weighted_lexical_evidence(jarvis):
+    from jarvis.robust import rank_tools
+
+    tools = jarvis.tools.all()
+    ranked = [tool.name for tool, _ in rank_tools(
+        "turn the volume up and tell me what is on my clipboard", tools, jarvis.embedder
+    )]
+    assert ranked.index("system_control") < 5
+    assert ranked.index("clipboard_read") < 5
+    # A generic writing request must not be confused with keyboard input.
+    writing = [tool.name for tool, _ in rank_tools("write me a short poem about rain", tools, jarvis.embedder)]
+    assert "type_text" not in writing[:5]
+
+
+def test_tool_definition_embeddings_are_cached_per_embedder(jarvis):
+    import numpy as np
+    from jarvis.knowledge import HashingEmbedder
+    from jarvis.robust import rank_tools
+
+    class CountingEmbedder:
+        def __init__(self):
+            self.base = HashingEmbedder()
+            self.calls = []
+
+        def embed(self, texts):
+            self.calls.append(len(texts))
+            return self.base.embed(texts)
+
+    embedder = CountingEmbedder()
+    tools = jarvis.tools.all()
+    rank_tools("turn the volume up", tools, embedder)
+    rank_tools("read my clipboard", tools, embedder)
+    rank_tools("find Python files", tools, embedder)
+    assert embedder.calls == [len(tools) + 1, 1, 1]
+
+
+def test_jarvis_uses_fast_dedicated_embedder_for_tool_intent_ranking(jarvis):
+    assert jarvis.tool_embedder.name == "hashing-v1"
+    assert jarvis.tool_embedder is not jarvis.embedder
+
+
+def test_tool_vector_cache_keeps_separate_agent_tool_sets(jarvis):
+    from jarvis.knowledge import HashingEmbedder
+    from jarvis.robust import rank_tools
+
+    class CountingEmbedder:
+        def __init__(self):
+            self.base = HashingEmbedder()
+            self.calls = []
+
+        def embed(self, texts):
+            self.calls.append(len(texts))
+            return self.base.embed(texts)
+
+    embedder = CountingEmbedder()
+    tools = jarvis.tools.all()
+    first, second = tools[:8], tools[8:16]
+    rank_tools("read files", first, embedder)
+    rank_tools("send an email", second, embedder)
+    rank_tools("search files", first, embedder)
+    assert embedder.calls == [len(first) + 1, len(second) + 1, 1]

@@ -319,20 +319,136 @@ def normalize_url(url: str) -> str:
     return u.geturl()
 
 
-def open_url(ctx: ToolContext, url: str) -> dict:
-    """In the user's own default browser, where they are signed in (JARVIS's automated browser is a separate,
-    signed-out profile - "open google.com in my account" went there on 2026-11-20)."""
-    target = normalize_url(url)
+# Well-known sites by the name people say ("open youtube in chrome"); anything else needs a real address.
+SITES = {"youtube": "youtube.com", "youtube music": "music.youtube.com", "gmail": "mail.google.com", "google": "google.com",
+         "google drive": "drive.google.com", "drive": "drive.google.com", "google docs": "docs.google.com",
+         "google calendar": "calendar.google.com", "google maps": "maps.google.com", "maps": "maps.google.com",
+         "whatsapp web": "web.whatsapp.com", "github": "github.com", "chatgpt": "chatgpt.com", "claude": "claude.ai",
+         "gemini": "gemini.google.com", "linkedin": "linkedin.com", "instagram": "instagram.com", "facebook": "facebook.com",
+         "twitter": "x.com", "netflix": "netflix.com", "amazon": "amazon.in", "flipkart": "flipkart.com",
+         "wikipedia": "wikipedia.org", "reddit": "reddit.com", "stack overflow": "stackoverflow.com", "outlook": "outlook.live.com",
+         "vercel": "vercel.com", "supabase": "supabase.com", "figma": "figma.com", "canva": "canva.com", "notion": "notion.so"}
+# browser -> (folder under Program Files / LocalAppData, exe, profile data folder under LocalAppData, display name)
+BROWSERS = {"chrome": (r"Google\Chrome\Application", "chrome.exe", r"Google\Chrome\User Data", "Chrome"),
+            "edge": (r"Microsoft\Edge\Application", "msedge.exe", r"Microsoft\Edge\User Data", "Edge")}
+
+
+def browser_name(value: str) -> str:
+    v = (value or "").lower()
+    return "chrome" if "chrome" in v else "edge" if "edge" in v else ""
+
+
+def browser_profile(browser: str) -> tuple[str | None, str, str]:
+    """(exe, profile folder, profile name) of an installed browser: the profile the owner used last, so a site opens
+    signed in to their own account. (None, "", "") when the browser is not installed (or not on Windows)."""
+    import json
+
+    spec = BROWSERS.get(browser)
+    if not spec or platform.system() != "Windows":
+        return None, "", ""
+    folder, exe_name, data, _label = spec
+    exe = None
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                 os.environ.get("LOCALAPPDATA", "")):
+        p = Path(base) / folder / exe_name
+        if base and p.exists():
+            exe = str(p)
+            break
+    if not exe:
+        return None, "", ""
+    profile, name = "Default", ""
+    try:
+        state = json.loads((Path(os.environ.get("LOCALAPPDATA", "")) / data / "Local State").read_text(encoding="utf-8"))
+        profile = state.get("profile", {}).get("last_used") or "Default"
+        name = state.get("profile", {}).get("info_cache", {}).get(profile, {}).get("name", "")
+    except (OSError, ValueError):
+        pass
+    return exe, profile, name
+
+
+def site_url(url: str) -> str:
+    """'youtube' -> youtube.com; anything with a dot or a scheme is left as it is."""
+    key = re.sub(r"\s+", " ", url.strip().lower().removesuffix(" website").removesuffix(" site"))
+    return SITES.get(key, url)
+
+
+def open_url(ctx: ToolContext, url: str, browser: str = "") -> dict:
+    """In the user's own browser, where they are signed in (JARVIS's automated browser is a separate, signed-out
+    profile - "open google.com in my account" went there on 2026-11-20). With a browser named ("in chrome"), that
+    browser's last-used profile - the owner's own account - instead of the default browser."""
+    target = normalize_url(site_url(url))
     host = (re.match(r"https?://([^/:]+)", target) or [None, ""])[1]
     if host in ("127.0.0.1", "localhost", "::1") and f":{ctx.app.settings.port}" in target:
         raise SecurityError("JARVIS will not open its own control interface")
+    which = browser_name(browser)
+    if which:
+        exe, profile, name = browser_profile(which)
+        if exe:
+            subprocess.Popen([exe, f"--profile-directory={profile}", target], stdout=subprocess.DEVNULL,  # noqa: S603
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return {"opened": target, "browser": BROWSERS[which][3], "profile": name or profile}
     if platform.system() == "Windows":
         os.startfile(target)  # noqa: S606 - the default browser
     else:
         import webbrowser
 
         webbrowser.open(target)
-    return {"opened": target}
+    out = {"opened": target}
+    if which:
+        out["note"] = f"{BROWSERS[which][3]} is not installed, so it opened in your default browser"
+    return out
+
+
+def _open_url_preview(a: dict) -> str:
+    target = normalize_url(site_url(a["url"]))
+    which = browser_name(a.get("browser", ""))
+    if which:
+        exe, profile, name = browser_profile(which)
+        if exe:
+            return f"Open {target} in {BROWSERS[which][3]} (your profile {name or profile})"
+    return f"Open {target} in your browser"
+
+
+SCRIPT_LANGUAGES = {"powershell": ".ps1", "python": ".py"}
+
+
+def _script_refusal(ctx: ToolContext, code: str) -> str:
+    """Why a script must not run, or "". Scripts run as the user, so PathGuard cannot follow them; this at least keeps
+    them off the folders the user blocked and off JARVIS's own data (its approvals, settings, tokens)."""
+    low = code.lower().replace("/", "\\")
+    for p in [*ctx.app.guard.blocked, ctx.app.settings.data_dir]:
+        if str(p).lower().rstrip("\\") in low or (p == ctx.app.settings.data_dir and ".jarvis\\" in low):
+            return f"The script touches {p}, which JARVIS scripts may not use"
+    return ""
+
+
+def run_script(ctx: ToolContext, code: str, language: str = "powershell", timeout_s: int = 60) -> dict:
+    """The general tool for small jobs no other tool covers (change a setting, a colour, convert a file...). The script
+    is saved under JARVIS's data folder, runs as the user with a time limit, and its output comes back so the model can
+    see whether it worked. Always shown to the user first; never approvable for a whole task."""
+    why = _script_refusal(ctx, code)
+    if why:
+        raise SecurityError(why)
+    ext = SCRIPT_LANGUAGES.get(language)
+    if not ext:
+        raise ValueError("language must be powershell or python")
+    folder = ctx.app.settings.data_dir / "scripts"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (time.strftime("%Y%m%d-%H%M%S") + ext)
+    path.write_text(code, encoding="utf-8")
+    cmd = (["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(path)] if ext == ".ps1"
+           else [sys.executable, str(path)])
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ctx.app.settings.allowed_roots[0]),
+                           timeout=min(max(timeout_s, 5), 300), creationflags=0x08000000 if sys.platform == "win32" else 0)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "exit_code": None, "output": f"Stopped after {timeout_s} s (time limit).", "script": str(path)}
+    out = (p.stdout + ("\n" + p.stderr if p.stderr.strip() else "")).strip()
+    return {"ok": p.returncode == 0, "exit_code": p.returncode, "output": out[-3000:] or "(no output)", "script": str(path)}
+
+
+def _script_preview(a: dict) -> str:
+    return f"RUN {a.get('language', 'powershell').upper()} SCRIPT\n\n{a['code'][:3000]}"
 
 
 def running_projects(ctx: ToolContext) -> dict:
@@ -345,19 +461,27 @@ def running_projects(ctx: ToolContext) -> dict:
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("running_projects", "Which of the user's projects have AI agents (Claude Code, Codex, Gemini CLI, Antigravity...) "
                       "running right now, how many per project, and which are working or idle.", {}, running_projects))
-    reg.register(Tool("system_stats", "Current CPU, memory, swap, disk, load, uptime, the heaviest processes and a health assessment. Use for any question about computer performance.", {}, system_stats))
+    reg.register(Tool("system_stats", "Current CPU, memory, swap, disk, load, uptime, the heaviest processes and a health assessment. Use for any question about computer performance.", {}, system_stats, retry_safe=True))
     reg.register(Tool("list_processes", "List running processes sorted by cpu or memory.", {
         "sort_by": {"type": "string", "enum": ["cpu", "memory"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-        "name_filter": {"type": "string", "description": "Only processes whose name/command contains this"}}, list_processes))
-    reg.register(Tool("disk_usage", "Disk partitions and free space. With `path`, also the largest entries inside that folder.", {"path": {"type": "string"}}, disk_usage, timeout=40))
+        "name_filter": {"type": "string", "description": "Only processes whose name/command contains this"}}, list_processes, retry_safe=True))
+    reg.register(Tool("disk_usage", "Disk partitions and free space. With `path`, also the largest entries inside that folder.", {"path": {"type": "string"}}, disk_usage, timeout=40, retry_safe=True))
     reg.register(Tool("list_installed_apps", "Installed desktop applications and developer tools on PATH.", {"name_filter": {"type": "string"}}, list_installed_apps))
     reg.register(Tool("dev_environment", "Detect installed toolchains/editors and find software projects under a folder.", {"projects_root": {"type": "string"}}, dev_environment))
     reg.register(Tool("open_application", "Launch an installed application, optionally with a file/folder to open.", {
         "name": {"type": "string"}, "target": {"type": "string", "description": "File or folder to open with it"}}, open_application, required=["name"],
         level=Level.CONFIRM, trust_eligible=True, preview=_open_preview))
-    reg.register(Tool("open_url", "Open a website in the user's own web browser, where they are signed in (e.g. google.com, youtube.com).",
-                      {"url": {"type": "string"}}, open_url, required=["url"], level=Level.CONFIRM, trust_eligible=True,
-                      preview=lambda a: f"Open {normalize_url(a['url'])} in your browser"))
+    reg.register(Tool("open_url", "Open a website in the user's own web browser, where they are signed in (e.g. google.com, youtube.com). "
+                      "Set browser to chrome or edge when the user names one.",
+                      {"url": {"type": "string"}, "browser": {"type": "string", "enum": ["", "chrome", "edge"]}}, open_url, required=["url"],
+                      level=Level.CONFIRM, trust_eligible=True, preview=_open_url_preview))
+    script = Tool("run_script", "Do a small job on this computer that no other tool covers (change a setting, colour or theme, "
+                  "convert a file...) with a short PowerShell (default) or Python script. Its output comes back.",
+                  {"code": {"type": "string"}, "language": {"type": "string", "enum": ["powershell", "python"]},
+                   "timeout_s": {"type": "integer", "minimum": 5, "maximum": 300}},
+                  run_script, required=["code"], level=Level.CONFIRM, timeout=320, preview=_script_preview, untrusted_output=True)
+    script.grantable = False  # code runs as the user: every script is shown and needs its own "yes"
+    reg.register(script)
 
 
 def _open_preview(a: dict) -> str:

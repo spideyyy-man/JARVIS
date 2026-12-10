@@ -14,14 +14,14 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .agents import AGENTS
 from .app import Jarvis
 from .automation import daily_summary
-from .knowledge import search_conversations
+from .knowledge import QueryEmbeddingCache, search_conversations
 from .security import Level, SecurityError
-from .tools import coding, everyday, files, system
+from .tools import coding, everyday, files, research, system
 from .tools.registry import ToolContext
 
 COOKIE = "jarvis_token"
@@ -82,6 +82,65 @@ class MemoryIn(BaseModel):
     kind: str = "fact"
 
 
+class MemoryProposalReviewIn(BaseModel):
+    decision: str
+    note: str = ""
+
+
+class SharedMemoryProposalIn(BaseModel):
+    content: str
+    kind: str = "fact"
+    scope: str = "global"
+    project: str = ""
+    confidence: float = 0.7
+    tags: list[str] = Field(default_factory=list)
+    evidence: dict = Field(default_factory=dict)
+
+
+class SharedMemoryReviewIn(BaseModel):
+    decision: str
+    note: str = ""
+    supersede_id: str = ""
+
+
+class SharedMemorySearchIn(BaseModel):
+    query: str
+    project: str = ""
+    agent: str = ""
+    limit: int = 8
+
+
+class AgentRegisterIn(BaseModel):
+    id: str
+    name: str
+    kind: str = "general"
+    projects: list[str] = Field(default_factory=list)
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class AgentContextIn(BaseModel):
+    project: str
+    query: str = ""
+    limit: int = 8
+
+
+class AgentKnowledgeSearchIn(BaseModel):
+    project: str
+    query: str
+    limit: int = 6
+
+
+class AgentMemoryProposalIn(BaseModel):
+    content: str
+    kind: str = "fact"
+    scope: str = "project"
+    project: str = ""
+    confidence: float = 0.7
+    tags: list[str] = Field(default_factory=list)
+    evidence: dict = Field(default_factory=dict)
+    task_id: str = ""
+
+
 def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     j = jarvis or Jarvis()
     token = j.settings.api_token()
@@ -108,7 +167,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         if host not in allowed_hosts:  # DNS-rebinding defence
             return JSONResponse({"detail": "Unrecognised Host header"}, status_code=421)
         path = request.url.path
-        if path.startswith("/api/") and path not in ("/api/auth", "/api/health") and not authorized(request.headers, request.cookies):
+        control_plane_memory_path = "/api/integrations/control-plane/memory-search"
+        if path.startswith("/api/") and path not in ("/api/auth", "/api/health", control_plane_memory_path) and not path.startswith("/api/agent/v1/") and not authorized(request.headers, request.cookies):
             return JSONResponse({"detail": "Missing or invalid JARVIS token. Open the link printed when JARVIS started."}, status_code=401)
         try:
             return await call_next(request)
@@ -335,7 +395,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         t = j.db.one("SELECT * FROM tasks WHERE id=?", (tid,))
         if not t:
             raise HTTPException(404, "No such task")
-        return {**t, "messages": j.db.query("SELECT * FROM agent_messages WHERE task_id=? OR task_id IN (SELECT id FROM tasks WHERE parent_id=?) ORDER BY created", (tid, tid)),
+        return {**t, "recovery": j.agents.recovery_status(t),
+                "messages": j.db.query("SELECT * FROM agent_messages WHERE task_id=? OR task_id IN (SELECT id FROM tasks WHERE parent_id=?) ORDER BY created", (tid, tid)),
                 "subtasks": j.db.query("SELECT * FROM tasks WHERE parent_id=? ORDER BY created", (tid,))}
 
     @app.get("/api/agent-messages")
@@ -537,12 +598,187 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
 
     @app.post("/api/memory")
     async def memory_add(body: MemoryIn):
-        return j.memory.remember(body.content, body.kind)
+        return research.remember(ctx(), body.content, body.kind)
+
+    @app.get("/api/memory/proposals")
+    async def memory_proposals(limit: int = 50):
+        return j.memory.pending(limit)
+
+    @app.post("/api/memory/proposals/{mid}/review")
+    async def memory_proposal_review(mid: str, body: MemoryProposalReviewIn):
+        try:
+            row = j.memory.review(mid, body.decision, body.note)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        j.audit.record(actor="ui/user", tool="memory_proposal_review", level="read", decision=body.decision,
+                       args={"id": mid}, outcome="ok")
+        return row
 
     @app.delete("/api/memory/{mid}")
     async def memory_delete(mid: str):
         j.memory.forget(mid)
         return {"deleted": mid}
+
+    # -- shared agent memory ---------------------------------------------------------------
+    @app.post("/api/shared-memory/search")
+    async def shared_memory_search(body: SharedMemorySearchIn):
+        return {"query": body.query, "memories": j.shared_memory.search(body.query, project=body.project, agent=body.agent, limit=body.limit)}
+
+    @app.get("/api/integrations/control-plane/memory-search")
+    async def control_plane_memory_search(request: Request, query: str = "", project: str = "", limit: int = 5):
+        # Narrow read-only integration for the WhatsApp control plane.
+        if request.headers.get("origin") or not request.client or request.client.host not in {"127.0.0.1", "::1", "testclient"}:
+            raise HTTPException(403, "Local control-plane access only")
+        token_path = Path.home() / ".jarvis" / "integrations" / "control-plane.token"
+        try:
+            expected = token_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            raise HTTPException(503, "The control-plane memory credential is not configured") from None
+        supplied = request.headers.get("x-control-plane-token", "")
+        if not expected or not hmac.compare_digest(expected, supplied):
+            raise HTTPException(401, "Invalid control-plane credential")
+        if not query.strip() or len(query) > 1000 or len(project) > 160:
+            raise HTTPException(400, "A query (up to 1000 characters) is required")
+        memories = await asyncio.to_thread(j.shared_memory.search, query, project=project, limit=max(1, min(limit, 5)))
+        return {"query": query, "project": project, "memories": memories}
+
+    @app.get("/api/shared-memory/pending")
+    async def shared_memory_pending(limit: int = 50):
+        return j.shared_memory.pending(limit)
+
+    @app.post("/api/shared-memory/proposals")
+    async def shared_memory_propose(body: SharedMemoryProposalIn):
+        from .security import looks_secret
+        from .tools.tab import SENSITIVE
+
+        if looks_secret(body.content) or SENSITIVE.search(body.content):
+            raise HTTPException(400, "Shared memory cannot contain passwords, PINs, card, bank or ID numbers")
+        row = j.shared_memory.propose(
+            body.content, kind=body.kind, scope=body.scope, project=body.project, source_agent="user",
+            confidence=body.confidence, tags=body.tags, evidence=body.evidence,
+        )
+        j.audit.record(actor="ui/user", tool="shared_memory_propose", level="read", decision="user-action",
+                       args={"scope": body.scope, "project": body.project, "kind": body.kind}, outcome="ok")
+        return row
+
+    @app.post("/api/shared-memory/{mid}/review")
+    async def shared_memory_review(mid: str, body: SharedMemoryReviewIn):
+        try:
+            row = j.shared_memory.review(mid, body.decision, reviewer="user", note=body.note, supersede_id=body.supersede_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        j.audit.record(actor="ui/user", tool="shared_memory_review", level="read", decision=body.decision,
+                       args={"id": mid, "supersede_id": body.supersede_id}, outcome="ok")
+        return row
+
+    # -- external agent gateway -------------------------------------------------------------
+    def agent_identity(request: Request) -> dict:
+        try:
+            return j.agent_gateway.authenticate(request.headers.get("authorization"))
+        except PermissionError as e:
+            raise HTTPException(401, str(e)) from e
+
+    def validate_agent_payload(payload: dict, limit: int) -> None:
+        serialized = json.dumps(payload, ensure_ascii=False, default=str)
+        if len(serialized.encode("utf-8")) > limit:
+            raise HTTPException(413, f"Payload must be {limit} bytes or smaller")
+        from .security import looks_secret
+        from .tools.tab import SENSITIVE
+        if looks_secret(serialized) or SENSITIVE.search(serialized):
+            raise HTTPException(400, "Agent payload appears to contain a credential or sensitive identifier")
+
+    @app.get("/api/external-agents")
+    async def external_agents():
+        return j.agent_gateway.list_agents()
+
+    @app.post("/api/external-agents/register")
+    async def external_agent_register(body: AgentRegisterIn):
+        try:
+            created = j.agent_gateway.register(body.id, body.name, body.kind, body.projects, body.capabilities)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        j.audit.record(actor="ui/user", tool="agent.register", level="confirm", decision="user-action",
+                       args={"agent": body.id, "kind": body.kind, "projects": body.projects, "capabilities": body.capabilities},
+                       outcome="ok")
+        return created
+
+    @app.post("/api/external-agents/{agent_id}/revoke")
+    async def external_agent_revoke(agent_id: str):
+        try:
+            result = j.agent_gateway.revoke(agent_id)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+        j.audit.record(actor="ui/user", tool="agent.revoke", level="confirm", decision="user-action",
+                       args={"agent": agent_id}, outcome="ok")
+        return result
+
+    @app.get("/api/agent-activity")
+    async def agent_activity(project: str = "", limit: int = 20):
+        # The device-wide JSONL ledger is the only source of external-agent progress.
+        return j.agent_activity.snapshot(project, limit)
+
+    @app.post("/api/agent/v1/heartbeat")
+    async def agent_heartbeat(request: Request):
+        agent = agent_identity(request)
+        return {"ok": True, "agent": j.agent_gateway.public_agent(agent), "server_time": time.time()}
+
+    @app.post("/api/agent/v1/context")
+    async def agent_context(body: AgentContextIn, request: Request):
+        agent = agent_identity(request)
+        try:
+            result = j.agent_gateway.context(agent, body.project, body.query, body.limit)
+            result["agent_activity"] = j.agent_activity.snapshot(body.project, limit=10)
+            return result
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+
+    @app.post("/api/agent/v1/knowledge/search")
+    async def agent_knowledge_search(body: AgentKnowledgeSearchIn, request: Request):
+        agent = agent_identity(request)
+        if not body.query.strip() or len(body.query) > 1000:
+            raise HTTPException(400, "A query (up to 1000 characters) is required")
+        try:
+            project = j.agent_gateway.require_project(agent, body.project)
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        slug = re.sub(r"[^a-z0-9]+", "-", project.lower()).strip("-")
+        spaces = ("second-brain-curated-global", f"second-brain-curated-project-{slug}")
+        limit = max(1, min(int(body.limit), 10))
+        results = []
+        # Share one query vector across global + project spaces; cache lifetime is this request only.
+        query_cache = QueryEmbeddingCache()
+        for space in spaces:
+            results.extend(await asyncio.to_thread(
+                j.kb.search, body.query, space, limit, query_cache=query_cache
+            ))
+        results.sort(key=lambda item: item.get("score", 0), reverse=True)
+        return {"agent": j.agent_gateway.public_agent(agent), "project": project,
+                "query": body.query, "results": results[:limit],
+                "sources": sorted({item.get("source", "") for item in results[:limit]})}
+
+    @app.post("/api/agent/v1/memory/proposals")
+    async def agent_memory_proposal(body: AgentMemoryProposalIn, request: Request):
+        agent = agent_identity(request)
+        validate_agent_payload({"content": body.content, "evidence": body.evidence, "tags": body.tags}, 12000)
+        if body.scope not in {"project", "agent"}:
+            raise HTTPException(400, "External agents may propose only project- or agent-scoped memory")
+        try:
+            project = body.project
+            if body.scope == "project":
+                project = j.agent_gateway.require_project(agent, body.project)
+            # A task ID is optional provenance supplied by the agent's own workflow.
+            # JARVIS does not assign or claim external-agent work.
+            task_id = body.task_id
+            row = j.shared_memory.propose(
+                body.content, kind=body.kind, scope=body.scope, project=project,
+                owner_agent=agent["id"] if body.scope == "agent" else "", source_agent=agent["id"],
+                source_task_id=task_id, confidence=body.confidence, tags=body.tags, evidence=body.evidence,
+            )
+            return row
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     # -- research -------------------------------------------------------------------------
     @app.get("/api/research/reports")

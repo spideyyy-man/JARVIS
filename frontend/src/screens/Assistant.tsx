@@ -92,7 +92,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
         {v.turns.length === 0 && !v.reply && !live && (
           <div className="asst-empty dim">
-            <p>Say <b>“{wake}”</b> and your request, press <b>Ctrl+Alt+J</b>, or tap the mic.</p>
+            <p>Say <b>“{wake}”</b>, hold <b>Ctrl+Space</b> while speaking, press <b>Ctrl+Alt+J</b> for one-shot listening, or tap the mic.</p>
             <div className="asst-try" data-testid="try-chips">
               {TRY.map((t) => (
                 <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>

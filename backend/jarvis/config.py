@@ -86,7 +86,7 @@ class Settings:
     listen_on_start: bool = False  # set by the desktop app: run the offline listener (tests and the bare server do not)
     watch_agents: bool = False  # set by the desktop app: scan for AI agents working on projects (workspace.py); tests do not
     stt_local_model: str = "small"  # offline listener (listen.py): the bigger multilingual model (English second opinions)
-    stt_tamil_model: str = "tamil-small"  # offline listener: writes Tamil - "tamil-small" (Whisper small trained on Tamil, IIT Madras), a folder, or a size
+    stt_tamil_model: str = "shruti-tamil"  # lightweight Tamil-English code-switch STT; Tamil Whisper remains the fallback
     local_tts: str = "piper"  # voice for spoken replies: piper (natural, fast) | kokoro (most natural, slow here) | windows
     piper_voice: str = "en_US-lessac-medium"
     kokoro_voice: str = "af_heart"
@@ -144,7 +144,13 @@ class Settings:
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
-    _load_dotenv(env_file or Path.cwd() / ".env")
+    if env_file is not None:
+        dotenv_path = env_file
+    else:
+        cwd_env = Path.cwd() / ".env"
+        project_env = Path(__file__).resolve().parents[2] / ".env"
+        dotenv_path = cwd_env if cwd_env.is_file() else project_env
+    _load_dotenv(dotenv_path)
 
     def env(key: str, default: str) -> str:
         """A blank value (`KEY=` in .env, as .env.example ships) means "use the default", not "empty"."""
@@ -182,7 +188,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         embedder=env("JARVIS_EMBEDDER", "hashing"),
         stt_model=env("JARVIS_STT_MODEL", "whisper-1"),
         stt_local_model=env("JARVIS_STT_LOCAL_MODEL", "small"),
-        stt_tamil_model=env("JARVIS_STT_TAMIL_MODEL", "tamil-small"),
+        stt_tamil_model=env("JARVIS_STT_TAMIL_MODEL", "shruti-tamil"),
         stt_fast_model=env("JARVIS_STT_FAST_MODEL", "base"),
         stt_english_model=env("JARVIS_STT_ENGLISH_MODEL", "base.en"),
         local_tts=env("JARVIS_LOCAL_TTS", "piper"), piper_voice=env("JARVIS_PIPER_VOICE", "en_US-lessac-medium"),

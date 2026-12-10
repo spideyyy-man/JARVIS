@@ -78,6 +78,15 @@ def test_event_is_announced_once_shortly_before_it_starts_and_appears_in_briefin
     assert "Call with Sam" in run(jarvis.chat("brief me"))["text"]
 
 
+def test_name_question_is_answered_from_pending_memory_without_calling_llm(jarvis):
+    jarvis.memory.propose('The user said: "My name is Harun"', "fact", confidence=0.65,
+                          evidence={"source": "direct_user_statement"})
+    result = run(jarvis.chat("What's my name?", "name-lookup"))
+    assert result["provider"] == "memory" and result["memory_lookup"] is True
+    assert "your name is Harun" in result["text"]
+    assert "queued for your approval" in result["text"]
+
+
 class FakeIMAP:
     def __init__(self, messages):
         self.messages, self.logged_in = messages, None

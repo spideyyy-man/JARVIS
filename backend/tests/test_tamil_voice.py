@@ -78,6 +78,23 @@ def _after(question, tool, args, result):
     return run(OfflineProvider(ENV).complete("", turn, [{"name": tool}], meta={"agent": "orchestrator"})).text
 
 
+def test_offline_fallback_acknowledges_personal_statements_without_capability_dump():
+    provider = OfflineProvider(ENV)
+    tools = [{"name": "delegate"}, {"name": "create_plan"}]
+    statement = "I prefer Spidey, but when someone asks my name, call me Harun."
+    result = run(provider.complete("", [{"role": "user", "content": statement}], tools, meta={"agent": "orchestrator"}))
+    assert result.text == "Got it. Thanks for telling me."
+    assert "couldn't map" not in result.text and "offline engine" not in result.text
+
+
+def test_offline_statement_ack_does_not_swallow_requests_or_questions():
+    provider = OfflineProvider(ENV)
+    tools = [{"name": "delegate"}, {"name": "create_plan"}]
+    for text in ("I want to open Notepad", "I prefer this, can you review it?", "Can you explain RAG?"):
+        result = run(provider.complete("", [{"role": "user", "content": text}], tools, meta={"agent": "orchestrator"}))
+        assert result.text != "Got it. Thanks for telling me.", text
+
+
 def test_tamil_everyday_replies_are_in_tamil():
     assert _after("5 நிமிடம் டைமர் வை", "set_timer", {}, {"seconds": 300, "due": time.time() + 300, "kind": "timer", "label": "", "in": "5 minutes"}) == "சரி, 5 நிமிடம் டைமர் வச்சேன்."
     w = _after("சென்னையில் வானிலை எப்படி", "weather", {}, {"place": "Chennai", "day": "today", "now": {"temp": 31.2, "sky": "light rain", "feels": 35},
