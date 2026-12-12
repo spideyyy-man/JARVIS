@@ -37,6 +37,22 @@ class ChatIn(BaseModel):
     source: str = "text"
 
 
+class CapabilityInstallIn(BaseModel):
+    name: str
+    package: str
+    version: str
+    source: str
+    reason: str
+    permissions: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    risk: str = "medium"
+
+
+class CapabilityDecisionIn(BaseModel):
+    approve: bool
+    note: str = ""
+
+
 class DecideIn(BaseModel):
     approve: bool
     scope: str = "once"  # "task": also approve this tool for the rest of this conversation's task (30 min)
@@ -444,6 +460,31 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     async def files_activity(limit: int = 20):
         names = ("write_file", "replace_in_file", "move_path", "copy_path", "delete_path", "create_directory", "organize_folder", "kb_ingest", "read_file")
         return j.db.query(f"SELECT ts, actor, tool, decision, args, outcome FROM audit_log WHERE tool IN ({','.join('?' * len(names))}) ORDER BY id DESC LIMIT ?", (*names, limit))
+
+    # -- capability inventory and install-plan approvals -------------------------------
+    @app.get("/api/capabilities")
+    async def capabilities():
+        return j.capabilities_manager.discover()
+
+    @app.get("/api/capabilities/requests")
+    async def capability_requests():
+        return j.capabilities_manager.requests()
+
+    @app.post("/api/capabilities/requests")
+    async def capability_request(body: CapabilityInstallIn):
+        try:
+            return j.capabilities_manager.request_install(**body.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/capabilities/requests/{request_id}/decide")
+    async def capability_decide(request_id: str, body: CapabilityDecisionIn):
+        try:
+            return j.capabilities_manager.decide(request_id, body.approve, body.note)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")
