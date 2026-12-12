@@ -103,7 +103,7 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
       ) : primary ? (
         <span className="badge cyan" data-testid="provider-badge" title={`Model: ${primary.model}`}><Cpu size={12} /> {primary.name}</span>
       ) : null}
-      <button type="button" className={`btn topbar-approvals ${pending.length ? "has-pending" : ""}`} onClick={onApprovals} data-testid="approvals-button" aria-label={`${pendingCount} pending approvals. Open approval tray`}>
+      <button type="button" className={`btn topbar-approvals ${pendingCount ? "has-pending" : ""}`} onClick={onApprovals} data-testid="approvals-button" aria-label={`${pendingCount} pending approvals. Open approval tray`}>
         {pendingCount ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
         <span>Approvals</span>
         <span className="count num" data-testid="approvals-count">{pendingCount}</span>
