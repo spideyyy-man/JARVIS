@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, level TEXT, title
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 """
 
-JSON_COLUMNS = {"trace", "meta", "plan", "evaluation", "data", "args", "origin", "schedule", "steps", "context", "log", "tags", "evidence", "projects", "capabilities", "required_capabilities", "payload", "permissions", "dependencies"}
+JSON_COLUMNS = {"trace", "meta", "plan", "evaluation", "data", "args", "origin", "schedule", "steps", "context", "log", "tags", "evidence", "projects", "capabilities", "required_capabilities", "payload", "permissions", "dependencies", "metadata"}
 
 
 def new_id(prefix: str = "") -> str:
