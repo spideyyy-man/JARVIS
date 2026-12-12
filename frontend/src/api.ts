@@ -66,6 +66,11 @@ export interface AgentInfo {
   stats: { total: number; done: number | null; failed: number | null; last: number | null };
   recent_tasks: { id: string; title: string; status: string; created: number; updated: number }[];
 }
+export interface CapabilityInstallRequest {
+  id: string; name: string; package: string; version: string; source: string; reason: string;
+  permissions: string[]; dependencies: string[]; risk: "low" | "medium" | "high";
+  status: string; created: number; decided: number | null; decision_note: string;
+}
 export interface Approval {
   id: string; tool: string; args: Record<string, unknown>; preview: string; agent: string; task_id: string | null;
   conversation_id: string | null; origin: { untrusted?: string[]; grantable?: boolean; [k: string]: unknown }; status: "pending" | "approved" | "executed" | "failed" | "denied";
@@ -228,6 +233,9 @@ export const api = {
   readFile: (path: string) => req<FileContent>("GET", `/api/files/read${q({ path })}`),
   searchFiles: (p: { q?: string; root?: string; ext?: string; days?: number; text?: string }) => req<FileSearch>("GET", `/api/files/search${q(p)}`),
   approvals: (status: "pending" | "all") => req<Approval[]>("GET", `/api/approvals${q({ status })}`),
+  capabilityRequests: () => req<CapabilityInstallRequest[]>("GET", "/api/capabilities/requests"),
+  decideCapabilityRequest: (id: string, approve: boolean, note = "") => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/decide`, { approve, note }),
+  capabilities: () => req<Record<string, unknown>[]>("GET", "/api/capabilities"),
   decide: (id: string, approve: boolean, scope: "once" | "task" = "once") => req<Approval>("POST", `/api/approvals/${enc(id)}/decide`, { approve, scope }),
   grants: () => req<Grant[]>("GET", "/api/grants"),
   revokeGrants: () => req<unknown>("DELETE", "/api/grants"),
