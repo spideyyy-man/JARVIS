@@ -23,6 +23,7 @@ from .llm import offline as offline_mod
 from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_context
 from .security import AuditLog, PathGuard, looks_secret
 from .connector import ConnectorHub
+from .capabilities import CapabilityManager
 from .tools import browser, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
 from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
@@ -80,6 +81,7 @@ class Jarvis:
         self.agents = AgentRuntime(self)
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
+        self.capabilities_manager = CapabilityManager(self)
         system.register(self.tools)
         files.register(self.tools, self)
         coding.register(self.tools, self)
