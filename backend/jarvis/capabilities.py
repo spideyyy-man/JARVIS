@@ -10,6 +10,7 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from .db import new_id
@@ -98,8 +99,8 @@ class CapabilityManager:
                         "command": command, "args": _safe(args if isinstance(args, list) else []),
                         "env": _safe(env if isinstance(env, dict) else {}),
                         "status": "configured",
-                        "metadata": {"transport": spec.get("transport", "stdio"),
-                                     "url": spec.get("url", ""), "config_path": str(config)},
+                        "metadata": _safe({"transport": spec.get("transport", "stdio"),
+                                     "url": spec.get("url", ""), "config_path": str(config)}),
                         "discovered": now,
                     })
             except (OSError, ValueError, TypeError):
@@ -120,7 +121,8 @@ class CapabilityManager:
             raise ValueError("Invalid package identifier")
         if not re.fullmatch(r"[0-9][A-Za-z0-9.+_-]{0,63}", version):
             raise ValueError("Use an exact, pinned version (not latest, a range, or a wildcard)")
-        if not source.startswith(("https://", "https://")):
+        parsed_source = urlsplit(source)
+        if parsed_source.scheme != "https" or not parsed_source.hostname or parsed_source.username or parsed_source.password:
             raise ValueError("Source must be an HTTPS URL")
         if risk not in {"low", "medium", "high"}:
             raise ValueError("risk must be low, medium, or high")
