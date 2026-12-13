@@ -25,7 +25,7 @@ def test_capability_install_plan_requires_exact_version_https_and_explicit_decis
     for version in ("latest", "^1.2.3", "*", ">=1.0"):
         try:
             manager.request_install(name="test", package="safe-mcp", version=version,
-                                    source="https://registry.example/safe-mcp", reason="needed",
+                                    source="https://pypi.org/simple", integrity_sha256="a" * 64, reason="needed",
                                     permissions=["filesystem:read"], dependencies=[], risk="low")
         except ValueError:
             pass
@@ -34,16 +34,16 @@ def test_capability_install_plan_requires_exact_version_https_and_explicit_decis
 
     try:
         manager.request_install(name="test", package="safe-mcp", version="1.2.3",
-                                source="http://registry.example/safe-mcp", reason="needed",
-                                permissions=[], dependencies=[], risk="low")
+                                source="https://evil.example/simple", reason="needed",
+                                permissions=[], dependencies=[], risk="low", integrity_sha256="a" * 64)
     except ValueError:
         pass
     else:
         raise AssertionError("non-HTTPS source accepted")
 
     request = manager.request_install(name="safe", package="safe-mcp", version="1.2.3",
-                                      source="https://registry.example/safe-mcp", reason="needed",
-                                      permissions=["filesystem:read"], dependencies=["python>=3.11"], risk="medium")
+                                      source="https://pypi.org/simple", reason="needed",
+                                      permissions=["filesystem:read"], dependencies=[], risk="medium", integrity_sha256="a" * 64)
     assert request["status"] == "pending"
     assert manager.requests()[0]["permissions"] == ["filesystem:read"]
     approved = manager.decide(request["id"], True, "Reviewed")
@@ -61,3 +61,83 @@ def test_secret_redaction_helper_preserves_environment_references():
     assert _safe({"API_KEY": "literal-secret", "MODE": "${SAFE_MODE}"}) == {
         "API_KEY": "[REDACTED]", "MODE": "${SAFE_MODE}"
     }
+
+
+def test_installer_hash_verifies_and_unpacks_only_into_managed_storage(jarvis, tmp_path, monkeypatch):
+    import hashlib
+    import subprocess
+    import zipfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    wheel = tmp_path / "tiny_demo-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("tiny_demo/__init__.py", "VALUE = 42")
+        archive.writestr("tiny_demo-1.0.0.dist-info/METADATA",
+                         "Metadata-Version: 2.1\nName: tiny-demo\nVersion: 1.0.0\n\n")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if "download" in command:
+            destination = Path(command[command.index("--dest") + 1])
+            (destination / wheel.name).write_bytes(wheel.read_bytes())
+        elif "install" in command:
+            target = Path(command[command.index("--target") + 1])
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "tiny_demo.py").write_text("VALUE = 42", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Tiny demo", package="tiny-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="test wheel",
+        permissions=["filesystem:none"], dependencies=[], risk="low",
+        integrity_sha256=digest,
+    )
+    manager.decide(request["id"], True, "Reviewed")
+    installed = manager.install(request["id"])
+    assert installed["status"] == "installed"
+    assert Path(installed["install_path"]).is_relative_to(Path(jarvis.settings.data_dir) / "capabilities")
+    assert (Path(installed["install_path"]) / "tiny_demo.py").exists()
+    assert len(calls) == 2
+    assert all(call[1]["shell"] is False for call in calls)
+    assert any("--require-hashes" in call[0] for call in calls)
+    assert any("--no-index" in call[0] for call in calls)
+
+
+def test_installer_rejects_hash_mismatch_without_persisting_files(jarvis, tmp_path, monkeypatch):
+    import subprocess
+    import zipfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    wheel = tmp_path / "tiny_demo-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("tiny_demo-1.0.0.dist-info/METADATA",
+                         "Metadata-Version: 2.1\nName: tiny-demo\nVersion: 1.0.0\n\n")
+
+    def fake_run(command, **kwargs):
+        if "download" in command:
+            Path(command[command.index("--dest") + 1], wheel.name).write_bytes(wheel.read_bytes())
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Tiny demo", package="tiny-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="test wheel",
+        permissions=[], dependencies=[], risk="low", integrity_sha256="0" * 64,
+    )
+    manager.decide(request["id"], True)
+    try:
+        manager.install(request["id"])
+    except RuntimeError as exc:
+        assert "SHA-256" in str(exc)
+    else:
+        raise AssertionError("installer accepted a mismatched wheel")
+    failed = manager.requests()[0]
+    assert failed["status"] == "failed"
+    assert not list((Path(jarvis.settings.data_dir) / "capabilities").glob(request["id"]))
