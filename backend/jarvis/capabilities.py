@@ -218,7 +218,6 @@ class CapabilityManager:
             safe_env = {k: v for k, v in os.environ.items()
                         if k in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
             safe_env.update({"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
-                raise ValueError("An installation directory already exists for this request")
             requirement = f"{row['package']}=={row['version']}"
             download_cmd = [
                 sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
