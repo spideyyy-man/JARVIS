@@ -149,9 +149,10 @@ class CapabilityManager:
         if not re.fullmatch(r"[0-9][A-Za-z0-9.+_-]{0,63}", version):
             raise ValueError("Use an exact, pinned version (not latest, a range, or a wildcard)")
         parsed_source = urlsplit(source)
-        if (parsed_source.scheme != "https" or parsed_source.hostname != "pypi.org"
-                or parsed_source.path.rstrip("/") != "/simple" or parsed_source.username
-                or parsed_source.password or parsed_source.query or parsed_source.fragment):
+        if (source != "https://pypi.org/simple" or parsed_source.scheme != "https"
+                or parsed_source.hostname != "pypi.org" or parsed_source.path != "/simple"
+                or parsed_source.username or parsed_source.password or parsed_source.query
+                or parsed_source.fragment):
             raise ValueError("The first installer supports only https://pypi.org/simple")
         if not re.fullmatch(r"[a-fA-F0-9]{64}", integrity_sha256):
             raise ValueError("A verified SHA-256 wheel digest is required")
