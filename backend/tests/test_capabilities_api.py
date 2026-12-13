@@ -6,8 +6,8 @@ def test_capability_discovery_and_install_plan_approval(client, home):
 
     body = {
         "name": "Example MCP", "package": "example-mcp", "version": "1.2.3",
-        "source": "https://registry.example/example-mcp", "reason": "Need a verified integration",
-        "permissions": ["filesystem:read"], "dependencies": ["node>=20"], "risk": "medium",
+        "source": "https://pypi.org/simple", "integrity_sha256": "a" * 64, "reason": "Need a verified integration",
+        "permissions": ["filesystem:read"], "dependencies": [], "risk": "medium",
     }
     pending = client.post("/api/capabilities/requests", json=body, headers=h)
     assert pending.status_code == 200
@@ -19,7 +19,9 @@ def test_capability_discovery_and_install_plan_approval(client, home):
                            json={"approve": True, "note": "Reviewed source and permissions"}, headers=h)
     assert approved.status_code == 200
     assert approved.json()["status"] == "approved_for_install"
-    # This approval is intentionally a plan authorization, not an installer execution.
+    assert approved.json()["integrity_sha256"] == "a" * 64
+    pending2 = client.post("/api/capabilities/requests", json={**body, "name": "Second"}, headers=h).json()
+    assert client.post(f"/api/capabilities/requests/{pending2['id']}/install", headers=h).status_code == 409
     assert client.post(f"/api/capabilities/requests/{request['id']}/decide",
                        json={"approve": True}, headers=h).status_code == 409
     assert client.post("/api/capabilities/requests", json={**body, "version": "latest"}, headers=h).status_code == 400
