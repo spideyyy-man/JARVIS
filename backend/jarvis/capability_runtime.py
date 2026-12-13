@@ -65,6 +65,12 @@ def build_sandbox_command(
         raise ValueError("Invalid Python module entry point")
     if policy.network:
         raise ValueError("Network access is not supported by the initial runtime policy")
+    if policy.max_message_bytes < 1024 or policy.max_message_bytes > 8 * 1024 * 1024:
+        raise ValueError("MCP message limit must be between 1 KiB and 8 MiB")
+    if policy.timeout_seconds <= 0 or policy.startup_timeout_seconds <= 0:
+        raise ValueError("Runtime timeouts must be positive")
+    if policy.memory_bytes < 64 * 1024 * 1024 or policy.cpu_seconds < 1:
+        raise ValueError("Runtime resource limits are below safe minimums")
     if sys.platform != "linux":
         raise IsolationUnavailable("Capability runtime is disabled: Linux bubblewrap isolation is required")
     bwrap = bwrap_path or shutil.which("bwrap")
@@ -172,6 +178,8 @@ class IsolatedMCPProcess:
             line = await asyncio.wait_for(self.process.stdout.readline(), timeout=timeout)
         except asyncio.TimeoutError as exc:
             raise MCPProtocolError("MCP response timed out") from exc
+        except ValueError as exc:
+            raise MCPProtocolError("MCP message exceeds the configured size limit") from exc
         if not line:
             code = await self.process.wait()
             raise MCPProtocolError(f"MCP process exited before replying (exit code {code})")
@@ -224,6 +232,7 @@ class IsolatedMCPProcess:
                 stderr=asyncio.subprocess.DEVNULL, cwd="/tmp",
                 env={"PATH": "/usr/bin:/bin", "PYTHONNOUSERSITE": "1"},
                 preexec_fn=_resource_limits(self.policy), start_new_session=False,
+                limit=self.policy.max_message_bytes + 1,
             )
             await self._request("initialize", {
                 "protocolVersion": "2024-11-05",
@@ -278,11 +287,17 @@ class IsolatedMCPProcess:
         try:
             if process.stdin:
                 process.stdin.close()
-            process.terminate()
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
             await asyncio.wait_for(process.wait(), timeout=2)
-        except (ProcessLookupError, asyncio.TimeoutError):
+        except asyncio.TimeoutError:
+            pass
+        finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, AttributeError):
-                process.kill()
-            await process.wait()
+            except ProcessLookupError:
+                pass
+            if process.returncode is None:
+                await process.wait()
