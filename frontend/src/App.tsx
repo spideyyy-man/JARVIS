@@ -3,11 +3,12 @@ import {
   Activity, Bell, BookOpen, Bot, Code2, FlaskConical, Home as HomeIcon, Lock, MessageSquare, Mic, MonitorCog, Settings as SettingsIcon,
   ShieldAlert, ShieldCheck, Sparkles, Workflow, X, WifiOff, CloudOff, Cpu,
 } from "lucide-react";
-import { api } from "./api";
+import { api, type CapabilityInstallRequest } from "./api";
 import { dismissToast, setState, usePendingApprovals, useAssistantState, useStore } from "./store";
 import { ago, go, pad, useAllPages, useNow, useRoute } from "./util";
 import { Orb } from "./components/Orb";
 import { ApprovalCard } from "./components/ApprovalCard";
+import { CapabilityApprovalCard } from "./components/CapabilityApprovalCard";
 import { Assistant } from "./screens/Assistant";
 import { Home } from "./screens/Home";
 import { Voice } from "./screens/Voice";
@@ -75,6 +76,14 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
   const connected = useStore((s) => s.connected);
   const unread = useStore((s) => s.notifications.filter((n) => !n.read).length);
   const pending = usePendingApprovals();
+  const [capabilityPending, setCapabilityPending] = useState(0);
+  useEffect(() => {
+    const refresh = () => api.capabilityRequests().then((items) => setCapabilityPending(items.filter((x) => ["pending", "approved_for_install", "failed"].includes(x.status)).length)).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const pendingCount = pending.length + capabilityPending;
   const llm = status?.llm;
   const primary = llm?.chain[0];
   return (
@@ -99,10 +108,10 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
       ) : primary ? (
         <span className="badge cyan" data-testid="provider-badge" title={`Model: ${primary.model}`}><Cpu size={12} /> {primary.name}</span>
       ) : null}
-      <button type="button" className={`btn topbar-approvals ${pending.length ? "has-pending" : ""}`} onClick={onApprovals} data-testid="approvals-button" aria-label={`${pending.length} pending approvals. Open approval tray`}>
-        {pending.length ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
+      <button type="button" className={`btn topbar-approvals ${pendingCount ? "has-pending" : ""}`} onClick={onApprovals} data-testid="approvals-button" aria-label={`${pendingCount} pending approvals. Open approval tray`}>
+        {pendingCount ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
         <span>Approvals</span>
-        <span className="count num" data-testid="approvals-count">{pending.length}</span>
+        <span className="count num" data-testid="approvals-count">{pendingCount}</span>
       </button>
       <button type="button" className="btn icon ghost topbar-bell" onClick={onBell} aria-label={`Notifications, ${unread} unread`} aria-expanded={bellOpen} data-testid="bell-button">
         <Bell size={16} />
@@ -115,6 +124,9 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
 
 function ApprovalTray({ onClose }: { onClose: () => void }) {
   const pending = usePendingApprovals();
+  const [capabilityRequests, setCapabilityRequests] = useState<CapabilityInstallRequest[]>([]);
+  const refreshCapabilities = () => api.capabilityRequests().then((items) => setCapabilityRequests(items.slice(0, 20))).catch(() => {});
+  useEffect(() => { refreshCapabilities(); }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", on);
@@ -133,8 +145,9 @@ function ApprovalTray({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn icon ghost" onClick={onClose} aria-label="Close approval tray"><X size={16} /></button>
         </header>
         <div className="tray-body">
-          {pending.length === 0 && <div className="empty">Nothing is waiting for approval.</div>}
+          {pending.length === 0 && capabilityRequests.length === 0 && <div className="empty">Nothing is waiting for approval.</div>}
           {pending.map((a) => <ApprovalCard key={a.id} approval={a} showSource />)}
+          {capabilityRequests.map((request) => <CapabilityApprovalCard key={request.id} request={request} onDecided={refreshCapabilities} />)}
         </div>
         <footer className="tray-foot">
           <button type="button" className="btn ghost sm" onClick={() => { onClose(); go("settings"); }}>Approval history &amp; permissions</button>

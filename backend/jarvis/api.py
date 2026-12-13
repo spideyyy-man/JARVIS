@@ -37,6 +37,23 @@ class ChatIn(BaseModel):
     source: str = "text"
 
 
+class CapabilityInstallIn(BaseModel):
+    name: str
+    package: str
+    version: str
+    source: str
+    reason: str
+    permissions: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    risk: str = "medium"
+    integrity_sha256: str
+
+
+class CapabilityDecisionIn(BaseModel):
+    approve: bool
+    note: str = ""
+
+
 class DecideIn(BaseModel):
     approve: bool
     scope: str = "once"  # "task": also approve this tool for the rest of this conversation's task (30 min)
@@ -444,6 +461,44 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     async def files_activity(limit: int = 20):
         names = ("write_file", "replace_in_file", "move_path", "copy_path", "delete_path", "create_directory", "organize_folder", "kb_ingest", "read_file")
         return j.db.query(f"SELECT ts, actor, tool, decision, args, outcome FROM audit_log WHERE tool IN ({','.join('?' * len(names))}) ORDER BY id DESC LIMIT ?", (*names, limit))
+
+    # -- capability inventory and install-plan approvals -------------------------------
+    @app.get("/api/capabilities")
+    async def capabilities():
+        return j.capabilities_manager.discover()
+
+    @app.get("/api/capabilities/requests")
+    async def capability_requests():
+        return j.capabilities_manager.requests()
+
+    @app.post("/api/capabilities/requests")
+    async def capability_request(body: CapabilityInstallIn):
+        try:
+            return j.capabilities_manager.request_install(**body.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/capabilities/requests/{request_id}/decide")
+    async def capability_decide(request_id: str, body: CapabilityDecisionIn):
+        try:
+            return j.capabilities_manager.decide(request_id, body.approve, body.note)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/capabilities/requests/{request_id}/install")
+    async def capability_install(request_id: str):
+        try:
+            return await asyncio.to_thread(j.capabilities_manager.install, request_id)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
+        except Exception:
+            raise HTTPException(502, "Installation failed; inspect the capability request status and audit log")
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")
