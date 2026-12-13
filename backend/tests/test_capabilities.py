@@ -257,3 +257,69 @@ def test_agent_tool_refuses_packages_with_dependencies(jarvis, ctx, monkeypatch)
     result = asyncio.run(lookup.handler(ctx, package="has-deps", version="2.0.0"))
     assert result["supported"] is False
     assert result["requires_dist"] == ["dependency>=1"]
+
+
+def test_interrupted_install_recovery_marks_failed_and_cleans_only_managed_paths(jarvis):
+    from pathlib import Path
+
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Recovery demo", package="recovery-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="recovery test",
+        permissions=[], dependencies=[], risk="low", integrity_sha256="a" * 64,
+    )
+    manager.app.db.execute("UPDATE capability_requests SET status='installing' WHERE id=?", (request["id"],))
+    root = Path(jarvis.settings.data_dir) / "capabilities"
+    root.mkdir(parents=True, exist_ok=True)
+    partial = root / f".{request['id']}-interrupted"
+    partial.mkdir()
+    (partial / "partial.txt").write_text("incomplete", encoding="utf-8")
+    published = root / request["id"]
+    published.mkdir()
+    (published / "partial.txt").write_text("incomplete", encoding="utf-8")
+
+    assert manager.recover_interrupted_installs() == 1
+    recovered = jarvis.db.one("SELECT * FROM capability_requests WHERE id=?", (request["id"],))
+    assert recovered["status"] == "failed"
+    assert "Interrupted" in recovered["install_log"]
+    assert not partial.exists()
+    assert not published.exists()
+
+
+def test_uninstall_requires_confirmation_and_removes_only_managed_install(jarvis):
+    from pathlib import Path
+
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Uninstall demo", package="uninstall-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="uninstall test",
+        permissions=[], dependencies=[], risk="low", integrity_sha256="b" * 64,
+    )
+    root = Path(jarvis.settings.data_dir) / "capabilities"
+    root.mkdir(parents=True, exist_ok=True)
+    install_dir = root / request["id"]
+    install_dir.mkdir()
+    (install_dir / "uninstall_demo.py").write_text("VALUE = 1", encoding="utf-8")
+    manager.app.db.execute(
+        "UPDATE capability_requests SET status='installed', install_path=?, installed_at=1 WHERE id=?",
+        (str(install_dir), request["id"]),
+    )
+    manager._upsert({
+        "name": request["name"], "kind": "python_package", "source": "PyPI",
+        "command": "", "args": [], "env": {}, "status": "installed_disabled",
+        "metadata": {"install_path": str(install_dir), "package": request["package"]},
+        "discovered": 1,
+    })
+
+    try:
+        manager.uninstall(request["id"], confirm=False)
+    except ValueError as exc:
+        assert "confirmation" in str(exc).lower()
+    else:
+        raise AssertionError("uninstall without confirmation was accepted")
+    assert install_dir.exists()
+
+    result = manager.uninstall(request["id"], confirm=True)
+    assert result["status"] == "uninstalled"
+    assert not install_dir.exists()
+    assert not jarvis.db.query("SELECT id FROM capabilities WHERE kind='python_package' AND source='PyPI'")
