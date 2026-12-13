@@ -118,8 +118,11 @@ class CapabilityManager:
         expected = root / request_id
         if not row["install_path"]:
             raise ValueError("Recorded install path is missing")
-        recorded = Path(row["install_path"]).resolve(strict=True)
-        if recorded != expected or recorded.parent != root or recorded.is_symlink():
+        original = Path(row["install_path"])
+        if original.is_symlink():
+            raise ValueError("Refusing to uninstall through a symbolic link")
+        recorded = original.resolve(strict=True)
+        if recorded != expected or recorded.parent != root:
             raise ValueError("Recorded install path is outside the managed capability store")
         if not recorded.is_dir():
             raise ValueError("Managed install directory is missing; reconcile its state before uninstalling")
@@ -127,9 +130,11 @@ class CapabilityManager:
         self.app.db.execute(
             "UPDATE capability_requests SET status='uninstalled', install_path='', install_log=? WHERE id=? AND status='installed'",
             ("Uninstalled from JARVIS-managed storage after owner confirmation.", request_id))
-        self.app.db.execute(
-            "DELETE FROM capabilities WHERE kind='python_package' AND source='PyPI' AND metadata LIKE ?",
-            (f'%"install_path": "{str(expected)}"%',))
+        for capability_row in self.app.db.query(
+                "SELECT id, metadata FROM capabilities WHERE kind='python_package' AND source='PyPI'"):
+            metadata = capability_row.get("metadata") or {}
+            if metadata.get("install_path") == str(expected):
+                self.app.db.execute("DELETE FROM capabilities WHERE id=?", (capability_row["id"],))
         self.app.audit.record(actor="user", tool="capability.uninstall", level="confirm",
                               decision="uninstalled", args={"request_id": request_id},
                               outcome="uninstalled", detail="Removed only the JARVIS-managed package directory.")
