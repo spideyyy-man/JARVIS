@@ -161,8 +161,12 @@ class CapabilityManager:
             raise ValueError("This installer currently accepts self-contained packages only; dependencies need separate reviewed plans")
         if risk not in {"low", "medium", "high"}:
             raise ValueError("risk must be low, medium, or high")
-        if len(permissions) > 30:
-            raise ValueError("Too many permissions")
+        if len(permissions) > 30 or any(
+                not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9:._/-]{1,128}", item)
+                for item in permissions):
+            raise ValueError("Permissions must be short, explicit capability labels")
+        if len(dependencies) > 50:
+            raise ValueError("Too many dependencies")
         row = {
             "id": new_id("cir_"), "name": name[:160], "package": package, "version": version,
             "source": source[:500], "reason": reason[:1000], "permissions": permissions,
