@@ -1,7 +1,8 @@
 """Capability inventory and approval-gated installation planning.
 
 Discovery is read-only: configuration files are parsed as data, never executed.
-This module deliberately does not install packages or start unknown MCP servers.
+Installation is restricted to owner-approved, hash-verified, dependency-free universal Python wheels.
+This module never starts discovered MCP servers or activates installed packages.
 """
 from __future__ import annotations
 
