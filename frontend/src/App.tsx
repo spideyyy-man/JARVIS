@@ -78,7 +78,7 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
   const pending = usePendingApprovals();
   const [capabilityPending, setCapabilityPending] = useState(0);
   useEffect(() => {
-    const refresh = () => api.capabilityRequests().then((items) => setCapabilityPending(items.filter((x) => x.status === "pending").length)).catch(() => {});
+    const refresh = () => api.capabilityRequests().then((items) => setCapabilityPending(items.filter((x) => ["pending", "approved_for_install", "failed"].includes(x.status)).length)).catch(() => {});
     refresh();
     const timer = window.setInterval(refresh, 5000);
     return () => window.clearInterval(timer);
