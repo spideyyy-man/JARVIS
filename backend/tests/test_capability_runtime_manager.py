@@ -29,7 +29,7 @@ class FakeProcess:
 
 def installed_request(jarvis, tmp_path):
     request_id = "cir_runtime_test"
-    package_dir = tmp_path / ".jarvis" / "capabilities" / request_id / "site-packages"
+    package_dir = Path(jarvis.settings.data_dir) / "capabilities" / request_id / "site-packages"
     package_dir.mkdir(parents=True)
     jarvis.db.insert("capability_requests", {
         "id": request_id, "name": "Runtime test", "package": "runtime-test", "version": "1.0.0",
