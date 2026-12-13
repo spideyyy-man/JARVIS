@@ -60,7 +60,7 @@ managed process trees.
 The UI exposes the module entry point and separate Start/Stop controls only after
 installation. A running runtime's discovered tools are displayed as inventory only:
 they are not registered with the main JARVIS tool executor and cannot be called by
-agents. Uninstall is blocked in the UI while the runtime is running; stop it first.
+agents. Uninstall is blocked by both the UI and backend while the runtime is starting, running, or stopping; stop it first.
 This is an explicit lifecycle/health milestone, not tool-executor integration.
 Do not remove the `installed_disabled` gate based on this primitive alone.
 
