@@ -12,6 +12,7 @@ import re
 import shutil
 import signal
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -140,6 +141,21 @@ def validate_tool_schema(schema: Any, *, depth: int = 0) -> dict:
     return schema
 
 
+def _validate_value(value: Any, schema: dict, *, depth: int = 0) -> bool:
+    if depth > 12 or not _schema_type_ok(value, schema["type"]):
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    if schema["type"] == "object":
+        props = schema.get("properties", {})
+        if set(value) - set(props) or any(key not in value for key in schema.get("required", [])):
+            return False
+        return all(_validate_value(item, props[key], depth=depth + 1) for key, item in value.items())
+    if schema["type"] == "array":
+        return len(value) <= 1000 and all(_validate_value(item, schema["items"], depth=depth + 1) for item in value)
+    return True
+
+
 class IsolatedMCPProcess:
     """One isolated MCP stdio process. Never started implicitly at JARVIS startup."""
 
@@ -182,8 +198,12 @@ class IsolatedMCPProcess:
             raise MCPProtocolError("MCP request exceeds the configured size limit")
         self.process.stdin.write(payload)
         await self.process.stdin.drain()
+        deadline = time.monotonic() + (timeout or self.policy.timeout_seconds)
         while True:
-            message = await self._read_message(timeout or self.policy.timeout_seconds)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MCPProtocolError("MCP response timed out")
+            message = await self._read_message(remaining)
             if message.get("id") != request_id:
                 # Notifications and unrelated messages are ignored; responses must match the request.
                 continue
@@ -243,16 +263,8 @@ class IsolatedMCPProcess:
         schema = self.tools[name]["inputSchema"]
         if not _schema_type_ok(arguments, "object"):
             raise MCPProtocolError("Tool arguments must be an object")
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
-        if set(arguments) - set(properties) or any(k not in arguments for k in required):
-            raise MCPProtocolError("Tool arguments do not match the validated schema")
-        for key, value in arguments.items():
-            field = properties[key]
-            if not _schema_type_ok(value, field["type"]):
-                raise MCPProtocolError("Tool argument has the wrong type: " + key)
-            if "enum" in field and value not in field["enum"]:
-                raise MCPProtocolError("Tool argument is outside the allowed values: " + key)
+        if not _validate_value(arguments, schema):
+            raise MCPProtocolError("Tool arguments do not match the validated input schema")
         result = await self._request("tools/call", {"name": name, "arguments": arguments})
         # MCP tool output is untrusted data. Keep a bounded structured response.
         encoded = json.dumps(result, ensure_ascii=False)
