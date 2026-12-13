@@ -23,9 +23,9 @@
 
 - Automatic hash discovery and provenance attestations.
 - Dependency graph resolution with separately pinned/approved hashes.
-- OS-level sandboxing and process resource limits.
-- MCP process startup, tool-schema validation, and runtime registration.
+- Windows OS-level sandboxing (restricted token/AppContainer + Job Object) and a tested Windows runtime.
+- Runtime inventory, owner-controlled enable/disable UI, and registration into the main JARVIS tool executor.
 - Uninstall/rollback UI and recovery after power loss.
 - npm, binaries, browser extensions, and other package ecosystems.
 
-Do not treat an `installed_disabled` package as a usable JARVIS capability until the runtime isolation, permission enforcement, health checks, and registration milestones are implemented and tested.
+A Linux bubblewrap-only MCP runtime primitive is documented in [CAPABILITY_RUNTIME.md](CAPABILITY_RUNTIME.md). It is not wired into the main tool executor. Windows remains fail-closed. Do not treat an `installed_disabled` package as a usable JARVIS capability until platform isolation, permission enforcement, health checks, owner-controlled activation, and tool registration are implemented and tested.
