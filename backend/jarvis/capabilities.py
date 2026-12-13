@@ -114,6 +114,9 @@ class CapabilityManager:
             raise KeyError(request_id)
         if row["status"] != "installed":
             raise ValueError("Only a completed managed installation can be uninstalled")
+        runtime = self.app.db.one("SELECT status FROM capability_runtimes WHERE request_id=?", (request_id,))
+        if runtime and runtime["status"] in {"starting", "running", "stopping"}:
+            raise ValueError("Stop the isolated runtime before uninstalling this capability")
         root = (Path(self.app.settings.data_dir) / "capabilities").resolve()
         expected = root / request_id
         if not row["install_path"]:
