@@ -88,18 +88,23 @@ for raw in sys.stdin:
     accept_thread.start()
 
     runtime = WindowsAppContainerProcess(str(package), "probe_server", RuntimePolicy())
+    async def exercise():
+        try:
+            tools = await runtime.start()
+            assert [tool["name"] for tool in tools] == ["probe"]
+            assert runtime.is_appcontainer(), "child token is not an AppContainer token"
+            assert runtime.job_handle, "process was not assigned a managed Job Object"
+            response = await runtime.call_tool("probe", {})
+            payload = json.loads(response["result"]["content"][0]["text"])
+            assert payload["loopback_blocked"], "AppContainer unexpectedly reached host loopback"
+            assert payload["package_read_only"], "AppContainer modified its installed package"
+            assert payload["private_temp_writable"], "AppContainer could not use its private temp directory"
+            assert not accepted_connections, "host listener accepted a connection from the AppContainer"
+        finally:
+            await runtime.stop()
+
     try:
-        tools = asyncio.run(runtime.start())
-        assert [tool["name"] for tool in tools] == ["probe"]
-        assert runtime.is_appcontainer(), "child token is not an AppContainer token"
-        assert runtime.job_handle, "process was not assigned a managed Job Object"
-        response = asyncio.run(runtime.call_tool("probe", {}))
-        payload = json.loads(response["result"]["content"][0]["text"])
-        assert payload["loopback_blocked"], "AppContainer unexpectedly reached host loopback"
-        assert payload["package_read_only"], "AppContainer modified its installed package"
-        assert payload["private_temp_writable"], "AppContainer could not use its private temp directory"
-        assert not accepted_connections, "host listener accepted a connection from the AppContainer"
+        asyncio.run(exercise())
     finally:
-        asyncio.run(runtime.stop())
         listener.close()
         accept_thread.join(timeout=2)
