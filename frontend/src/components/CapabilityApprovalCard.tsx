@@ -8,6 +8,7 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
   const [current, setCurrent] = useState(request);
   const [busy, setBusy] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [uninstalling, setUninstalling] = useState(false);
   const [error, setError] = useState("");
   const pending = current.status === "pending";
   const approved = current.status === "approved_for_install";
@@ -35,6 +36,16 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
       } catch { /* Keep the original install error visible. */ }
     } finally { setInstalling(false); }
   };
+  const uninstall = async () => {
+    const accepted = window.confirm(`Remove ${current.package}@${current.version} from JARVIS-managed storage? This cannot be undone by JARVIS.`);
+    if (!accepted) return;
+    setUninstalling(true); setError("");
+    try {
+      const updated = await api.uninstallCapabilityRequest(current.id);
+      setCurrent(updated); onDecided();
+    } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
+    finally { setUninstalling(false); }
+  };
   const Icon = pending ? ShieldAlert : current.status === "rejected" || current.status === "failed" ? ShieldX : ShieldCheck;
   return <article className={`approval ${pending ? "is-pending" : "is-approved"}`} data-testid="capability-approval-card">
     <header className="approval-head"><Icon size={18} className="approval-icon" aria-hidden="true"/><div className="grow">
@@ -56,7 +67,7 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
     {approved && <footer className="approval-actions">
       <button type="button" className="btn approve" disabled={installing} onClick={install}><Check size={15}/>{installing ? "Installing…" : "Install verified wheel"}</button>
     </footer>}
-    {installed && <div className="note note-success">Installed into JARVIS-managed storage. Not globally installed or launched.<pre className="code">{current.install_path}</pre></div>}
+    {installed && <><div className="note note-success">Installed into JARVIS-managed storage. Not globally installed or launched.<pre className="code">{current.install_path}</pre></div><footer className="approval-actions"><button type="button" className="btn danger" disabled={uninstalling} onClick={uninstall}><X size={15}/>{uninstalling ? "Removing…" : "Uninstall managed package"}</button></footer></>}
     {!pending && !approved && !installed && <div className="approval-sub dim">Plan status: {current.status.replace(/_/g, " ")}</div>}
   </article>;
 }
