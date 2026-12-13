@@ -29,3 +29,14 @@
 - npm, binaries, browser extensions, and other package ecosystems.
 
 A Linux bubblewrap-only MCP runtime primitive is documented in [CAPABILITY_RUNTIME.md](CAPABILITY_RUNTIME.md). It is not wired into the main tool executor. Windows remains fail-closed. Do not treat an `installed_disabled` package as a usable JARVIS capability until platform isolation, permission enforcement, health checks, owner-controlled activation, and tool registration are implemented and tested.
+
+
+## Recovery and removal
+
+Interrupted `installing` requests are marked `failed` on manager initialization.
+Only partial directories beneath the JARVIS-managed capability root are cleaned;
+a new install requires a fresh owner approval. A completed managed install can be
+removed through the authenticated uninstall endpoint only with an explicit
+`confirm: true` request. Removal is restricted to the exact recorded request
+directory beneath the managed root. This does not remove packages installed
+outside JARVIS and does not enable or stop an MCP process.
