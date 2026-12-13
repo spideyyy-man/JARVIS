@@ -23,7 +23,8 @@ from .llm import offline as offline_mod
 from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_context
 from .security import AuditLog, PathGuard, looks_secret
 from .connector import ConnectorHub
-from .tools import browser, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
+from .capabilities import CapabilityManager
+from .tools import browser, capability, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
 from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
 from .voice import build_voice
@@ -80,6 +81,7 @@ class Jarvis:
         self.agents = AgentRuntime(self)
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
+        self.capabilities_manager = CapabilityManager(self)
         system.register(self.tools)
         files.register(self.tools, self)
         coding.register(self.tools, self)
@@ -93,6 +95,7 @@ class Jarvis:
         whatsapp.register(self.tools)  # through the agent control plane's send-only gateway; every message asks
         projects.register(self.tools)
         automation_mod.register(self.tools, self)
+        capability.register(self.tools)
         agents_mod.register(self.tools, self)
         self.offline = OfflineProvider(Env(home=self.settings.allowed_roots[0], default_project=lambda: self.db.get_setting("default_project", ""),
                                            workflows=self.automation.list))
