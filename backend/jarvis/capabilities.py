@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import email.parser
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -162,6 +163,126 @@ class CapabilityManager:
                               detail="Pinned Python wheel plan created; no package or command was executed.")
         self.app.bus.emit("capability.requested", request=row)
         return row
+
+
+    def install(self, request_id: str) -> dict:
+        """Install one approved, hash-pinned, dependency-free wheel into JARVIS-owned storage."""
+        row = self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
+        if not row:
+            raise KeyError(request_id)
+        if row["status"] != "approved_for_install":
+            raise ValueError("Only an approved installation plan can be installed")
+        if row["source"] != "https://pypi.org/simple":
+            raise ValueError("Unsupported package source")
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", row["integrity_sha256"] or ""):
+            raise ValueError("Missing approved SHA-256 digest")
+        claimed = self.app.db.execute(
+            "UPDATE capability_requests SET status='installing' WHERE id=? AND status='approved_for_install'",
+            (request_id,)).rowcount
+        if not claimed:
+            raise ValueError("Installation request is already processing or has changed state")
+
+        root = Path(self.app.settings.data_dir) / "capabilities"
+        root.mkdir(parents=True, exist_ok=True)
+        final_dir = root / request_id
+        temp_dir = Path(tempfile.mkdtemp(prefix=f".{request_id}-", dir=root))
+        wheel_dir = temp_dir / "wheelhouse"
+        target_dir = temp_dir / "site-packages"
+        wheel_dir.mkdir()
+        safe_env = {k: v for k, v in os.environ.items()
+                    if k in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
+        safe_env.update({"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
+        log = ""
+        try:
+            if final_dir.exists():
+                raise ValueError("An installation directory already exists for this request")
+            requirement = f"{row['package']}=={row['version']}"
+            download_cmd = [
+                sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
+                "--no-input", "download", "--no-deps", "--only-binary=:all:",
+                "--index-url", "https://pypi.org/simple", "--dest", str(wheel_dir), requirement,
+            ]
+            downloaded = subprocess.run(download_cmd, cwd=str(temp_dir), env=safe_env,
+                                        capture_output=True, text=True, timeout=300, shell=False)
+            log = (downloaded.stdout + "\n" + downloaded.stderr)[-4000:]
+            if downloaded.returncode:
+                raise RuntimeError("PyPI wheel download failed: " + log[-1200:])
+            wheels = list(wheel_dir.glob("*.whl"))
+            if len(wheels) != 1:
+                raise RuntimeError("Expected exactly one compatible wheel; refusing ambiguous artifacts")
+            wheel = wheels[0]
+            if wheel.stat().st_size > 100 * 1024 * 1024:
+                raise RuntimeError("Wheel exceeds the 100 MB safety limit")
+            digest_obj = hashlib.sha256()
+            with wheel.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest_obj.update(chunk)
+            digest = digest_obj.hexdigest()
+            if not hmac.compare_digest(digest, row["integrity_sha256"].lower()):
+                raise RuntimeError("Downloaded wheel SHA-256 does not match the approved digest")
+
+            # Inspect metadata before unpacking; this first adapter refuses all dependencies.
+            with zipfile.ZipFile(wheel) as archive:
+                entries = archive.infolist()
+                if len(entries) > 10000 or sum(item.file_size for item in entries) > 250 * 1024 * 1024:
+                    raise RuntimeError("Wheel contents exceed safety limits")
+                metadata_files = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
+                if len(metadata_files) != 1:
+                    raise RuntimeError("Wheel metadata is missing or ambiguous")
+                metadata = email.parser.Parser().parsestr(
+                    archive.read(metadata_files[0]).decode("utf-8", "replace"))
+                norm = lambda value: re.sub(r"[-_.]+", "-", value).lower()
+                if norm(metadata.get("Name", "")) != norm(row["package"]) or metadata.get("Version") != row["version"]:
+                    raise RuntimeError("Wheel name/version does not match the approved plan")
+                if metadata.get_all("Requires-Dist"):
+                    raise RuntimeError("Wheel declares dependencies; create separately reviewed plans first")
+
+            target_dir.mkdir()
+            requirements = temp_dir / "requirements.txt"
+            requirements.write_text(
+                f"{row['package']}=={row['version']} --hash=sha256:{digest}\n", encoding="utf-8")
+            install_cmd = [
+                sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
+                "--no-input", "install", "--no-index", "--find-links", str(wheel_dir),
+                "--no-deps", "--only-binary=:all:", "--require-hashes", "--no-compile",
+                "--target", str(target_dir), "-r", str(requirements),
+            ]
+            installed = subprocess.run(install_cmd, cwd=str(temp_dir), env=safe_env,
+                                       capture_output=True, text=True, timeout=300, shell=False)
+            log += "\n" + (installed.stdout + "\n" + installed.stderr)[-4000:]
+            if installed.returncode:
+                raise RuntimeError("Offline wheel installation failed: " + log[-1200:])
+            os.replace(target_dir, final_dir)
+            now = time.time()
+            self.app.db.execute(
+                "UPDATE capability_requests SET status='installed', install_path=?, install_log=?, installed_at=? WHERE id=? AND status='installing'",
+                (str(final_dir), _safe(log[-4000:]), now, request_id))
+            self._upsert({
+                "name": row["name"], "kind": "python_package", "source": "PyPI",
+                "command": "", "args": [], "env": {}, "status": "installed_disabled",
+                "metadata": {"package": row["package"], "version": row["version"],
+                             "sha256": digest, "install_path": str(final_dir),
+                             "permissions": row["permissions"]},
+                "discovered": now,
+            })
+            self.app.audit.record(actor="user", tool="capability.install", level="confirm",
+                                  decision="installed", args={"request_id": request_id,
+                                  "package": row["package"], "version": row["version"],
+                                  "sha256": digest}, outcome="installed",
+                                  detail="Wheel unpacked into JARVIS-owned storage; not globally installed or launched.")
+            return self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
+        except Exception as exc:
+            shutil.rmtree(final_dir, ignore_errors=True)
+            safe_error = _safe(str(exc))[:2000]
+            self.app.db.execute(
+                "UPDATE capability_requests SET status='failed', install_log=? WHERE id=? AND status='installing'",
+                (safe_error, request_id))
+            self.app.audit.record(actor="user", tool="capability.install", level="confirm",
+                                  decision="failed", args={"request_id": request_id},
+                                  outcome="failed", detail=safe_error)
+            raise
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
     def decide(self, request_id: str, approve: bool, note: str = "") -> dict:
         row = self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
