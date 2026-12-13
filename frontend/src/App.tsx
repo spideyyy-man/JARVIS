@@ -77,7 +77,12 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
   const unread = useStore((s) => s.notifications.filter((n) => !n.read).length);
   const pending = usePendingApprovals();
   const [capabilityPending, setCapabilityPending] = useState(0);
-  useEffect(() => { api.capabilityRequests().then((items) => setCapabilityPending(items.filter((x) => x.status === "pending").length)).catch(() => {}); }, []);
+  useEffect(() => {
+    const refresh = () => api.capabilityRequests().then((items) => setCapabilityPending(items.filter((x) => x.status === "pending").length)).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   const pendingCount = pending.length + capabilityPending;
   const llm = status?.llm;
   const primary = llm?.chain[0];
@@ -120,7 +125,7 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
 function ApprovalTray({ onClose }: { onClose: () => void }) {
   const pending = usePendingApprovals();
   const [capabilityRequests, setCapabilityRequests] = useState<CapabilityInstallRequest[]>([]);
-  const refreshCapabilities = () => api.capabilityRequests().then((items) => setCapabilityRequests(items.filter((x) => x.status === "pending"))).catch(() => {});
+  const refreshCapabilities = () => api.capabilityRequests().then((items) => setCapabilityRequests(items.slice(0, 20))).catch(() => {});
   useEffect(() => { refreshCapabilities(); }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => e.key === "Escape" && onClose();
