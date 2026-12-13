@@ -54,6 +54,10 @@ class CapabilityDecisionIn(BaseModel):
     note: str = ""
 
 
+class CapabilityUninstallIn(BaseModel):
+    confirm: bool = False
+
+
 class DecideIn(BaseModel):
     approve: bool
     scope: str = "once"  # "task": also approve this tool for the rest of this conversation's task (30 min)
@@ -499,6 +503,17 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(502, str(e))
         except Exception:
             raise HTTPException(502, "Installation failed; inspect the capability request status and audit log")
+
+    @app.post("/api/capabilities/requests/{request_id}/uninstall")
+    async def capability_uninstall(request_id: str, body: CapabilityUninstallIn):
+        try:
+            return await asyncio.to_thread(j.capabilities_manager.uninstall, request_id, confirm=body.confirm)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        except Exception:
+            raise HTTPException(500, "Uninstall failed; inspect the capability request status and audit log")
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")
