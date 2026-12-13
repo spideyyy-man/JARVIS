@@ -12,8 +12,9 @@
 ## First adapter limits
 
 - Python wheels only; canonical source must be `https://pypi.org/simple`.
+- JARVIS can query official PyPI metadata for an exact release and propose a non-yanked universal wheel with its SHA-256 digest.
 - Exact distribution version and SHA-256 digest are mandatory.
-- Source distributions, multiple candidate wheels, oversized wheels, packages declaring dependencies, and packages with mismatched metadata are rejected.
+- Platform-specific wheels, source distributions, multiple candidate wheels, oversized wheels, packages declaring dependencies, startup hooks, unsafe archive paths, symbolic links, and packages with mismatched metadata are rejected.
 - The installer invokes pip with argument arrays and `shell=False`, strips unrelated environment variables, uses isolated pip configuration, downloads wheels only, and installs offline with `--require-hashes` and `--no-deps`.
 - No administrator elevation or global environment modification.
 - A failed verification does not publish files into the managed install directory.
