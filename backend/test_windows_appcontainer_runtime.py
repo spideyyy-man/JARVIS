@@ -65,8 +65,10 @@ for raw in sys.stdin:
             marker = Path(os.environ["TEMP"]) / "appcontainer-write-probe.txt"
             marker.write_text("ok")
             result["private_temp_writable"] = marker.read_text() == "ok"
-        except OSError:
+        except OSError as exc:
             result["private_temp_writable"] = False
+            result["private_temp_error"] = repr(exc)
+            result["temp_env"] = os.environ.get("TEMP", "")
         reply(request_id, {"content":[{"type":"text","text":json.dumps(result)}]})
     elif method == "notifications/initialized":
         pass
