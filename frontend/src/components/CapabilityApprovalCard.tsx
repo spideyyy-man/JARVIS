@@ -47,6 +47,7 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
     <div className="label">Approved wheel SHA-256</div><pre className="code">{current.integrity_sha256}</pre>
     <div className="label">Requested permissions</div><pre className="code">{pretty(current.permissions)}</pre>
     {current.decision_note && <p className="dim">{current.decision_note}</p>}
+    {current.install_log && <><div className="label">Installer log</div><pre className="code">{current.install_log}</pre></>}
     {error && <div className="error-text" role="alert">{error}</div>}
     {pending && <footer className="approval-actions">
       <button type="button" className="btn approve" disabled={busy} onClick={() => decide(true)}><Check size={15}/>{busy ? "Saving…" : "Approve plan"}</button>
