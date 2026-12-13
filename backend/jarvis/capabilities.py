@@ -58,6 +58,11 @@ class CapabilityManager:
             source TEXT NOT NULL, reason TEXT NOT NULL, permissions TEXT DEFAULT '[]',
             dependencies TEXT DEFAULT '[]', risk TEXT NOT NULL, status TEXT NOT NULL,
             created REAL NOT NULL, decided REAL, decision_note TEXT DEFAULT '', integrity_sha256 TEXT DEFAULT '', install_path TEXT DEFAULT '', install_log TEXT DEFAULT '', installed_at REAL)""")
+        existing = {row["name"] for row in app.db.query("PRAGMA table_info(capability_requests)")}
+        for column, ddl in (("integrity_sha256", "TEXT DEFAULT ''"), ("install_path", "TEXT DEFAULT ''"),
+                            ("install_log", "TEXT DEFAULT ''"), ("installed_at", "REAL")):
+            if column not in existing:
+                app.db.execute(f"ALTER TABLE capability_requests ADD COLUMN {column} {ddl}")
 
     def _upsert(self, item: dict) -> None:
         old = self.app.db.one(
@@ -122,31 +127,39 @@ class CapabilityManager:
 
     def request_install(self, *, name: str, package: str, version: str, source: str,
                         reason: str, permissions: list[str], dependencies: list[str],
-                        risk: str) -> dict:
+                        risk: str, integrity_sha256: str) -> dict:
         # Require exact package/version/source provenance. Wildcards and floating tags are rejected.
-        if not re.fullmatch(r"[A-Za-z0-9@._/-]{1,180}", package):
-            raise ValueError("Invalid package identifier")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", package):
+            raise ValueError("Invalid Python distribution name")
         if not re.fullmatch(r"[0-9][A-Za-z0-9.+_-]{0,63}", version):
             raise ValueError("Use an exact, pinned version (not latest, a range, or a wildcard)")
         parsed_source = urlsplit(source)
-        if parsed_source.scheme != "https" or not parsed_source.hostname or parsed_source.username or parsed_source.password:
-            raise ValueError("Source must be an HTTPS URL")
+        if (parsed_source.scheme != "https" or parsed_source.hostname != "pypi.org"
+                or parsed_source.path.rstrip("/") != "/simple" or parsed_source.username
+                or parsed_source.password or parsed_source.query or parsed_source.fragment):
+            raise ValueError("The first installer supports only https://pypi.org/simple")
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", integrity_sha256):
+            raise ValueError("A verified SHA-256 wheel digest is required")
+        if dependencies:
+            raise ValueError("This installer currently accepts self-contained packages only; dependencies need separate reviewed plans")
         if risk not in {"low", "medium", "high"}:
             raise ValueError("risk must be low, medium, or high")
-        if len(permissions) > 30 or len(dependencies) > 50:
-            raise ValueError("Too many permissions or dependencies")
+        if len(permissions) > 30:
+            raise ValueError("Too many permissions")
         row = {
             "id": new_id("cir_"), "name": name[:160], "package": package, "version": version,
             "source": source[:500], "reason": reason[:1000], "permissions": permissions,
-            "dependencies": dependencies, "risk": risk, "status": "pending",
+            "dependencies": [], "risk": risk, "status": "pending",
             "created": time.time(), "decided": None, "decision_note": "",
+            "integrity_sha256": integrity_sha256.lower(), "install_path": "",
+            "install_log": "", "installed_at": None,
         }
         self.app.db.insert("capability_requests", row)
         self.app.audit.record(actor="user", tool="capability.install_request", level="confirm",
                               decision="queued-for-approval", args={"name": name, "package": package,
-                              "version": version, "source": source, "permissions": permissions,
-                              "dependencies": dependencies, "risk": risk}, outcome="pending",
-                              detail="Installation plan created; no package or command was executed.")
+                              "version": version, "source": source, "integrity_sha256": integrity_sha256.lower(),
+                              "permissions": permissions, "risk": risk}, outcome="pending",
+                              detail="Pinned Python wheel plan created; no package or command was executed.")
         self.app.bus.emit("capability.requested", request=row)
         return row
 
