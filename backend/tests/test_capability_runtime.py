@@ -71,3 +71,18 @@ def test_tool_schema_accepts_bounded_subset(schema):
 def test_tool_schema_rejects_unsupported_or_unsafe_shapes(schema):
     with pytest.raises(MCPProtocolError):
         validate_tool_schema(schema)
+
+
+def test_tool_argument_validation_is_recursive():
+    from jarvis.capability_runtime import _validate_value
+
+    schema = {"type": "object", "properties": {
+        "filters": {"type": "object", "properties": {
+            "enabled": {"type": "boolean"},
+        }, "required": ["enabled"], "additionalProperties": False},
+        "tags": {"type": "array", "items": {"type": "string"}},
+    }, "required": ["filters", "tags"], "additionalProperties": False}
+    assert _validate_value({"filters": {"enabled": True}, "tags": ["a"]}, schema)
+    assert not _validate_value({"filters": {}, "tags": ["a"]}, schema)
+    assert not _validate_value({"filters": {"enabled": True}, "tags": [42]}, schema)
+    assert not _validate_value({"filters": {"enabled": True, "extra": 1}, "tags": []}, schema)
