@@ -5,10 +5,17 @@ This module deliberately does not install packages or start unknown MCP servers.
 """
 from __future__ import annotations
 
+import email.parser
+import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Any
@@ -50,7 +57,7 @@ class CapabilityManager:
             id TEXT PRIMARY KEY, name TEXT NOT NULL, package TEXT NOT NULL, version TEXT NOT NULL,
             source TEXT NOT NULL, reason TEXT NOT NULL, permissions TEXT DEFAULT '[]',
             dependencies TEXT DEFAULT '[]', risk TEXT NOT NULL, status TEXT NOT NULL,
-            created REAL NOT NULL, decided REAL, decision_note TEXT DEFAULT '')""")
+            created REAL NOT NULL, decided REAL, decision_note TEXT DEFAULT '', integrity_sha256 TEXT DEFAULT '', install_path TEXT DEFAULT '', install_log TEXT DEFAULT '', installed_at REAL)""")
 
     def _upsert(self, item: dict) -> None:
         old = self.app.db.one(
