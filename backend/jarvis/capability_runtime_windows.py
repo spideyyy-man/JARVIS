@@ -291,28 +291,39 @@ class WindowsAppContainerProcess:
             self._kernel.CloseHandle(stdin_read); self._kernel.CloseHandle(stdin_write)
             self._raise_last_error("CreatePipe(stdout)")
         if not self._kernel.SetHandleInformation(stdin_write, HANDLE_FLAG_INHERIT, 0):
+            for handle in (stdin_read, stdin_write, stdout_read, stdout_write):
+                self._kernel.CloseHandle(handle)
             self._raise_last_error("SetHandleInformation(stdin)")
         if not self._kernel.SetHandleInformation(stdout_read, HANDLE_FLAG_INHERIT, 0):
+            for handle in (stdin_read, stdin_write, stdout_read, stdout_write):
+                self._kernel.CloseHandle(handle)
             self._raise_last_error("SetHandleInformation(stdout)")
         nul = self._kernel.CreateFileW("NUL", GENERIC_WRITE, 0x3, ctypes.byref(sa),
                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
         if nul == wintypes.HANDLE(-1).value:
+            for handle in (stdin_read, stdin_write, stdout_read, stdout_write):
+                self._kernel.CloseHandle(handle)
             self._raise_last_error("CreateFileW(NUL)")
         self.stdin_write, self.stdout_read = stdin_write, stdout_read
         return stdin_read, stdout_write, nul
 
     def _launch(self):
+        if not self._profile_sid:
+            raise WindowsIsolationError("AppContainer profile SID is unavailable")
         stdin_child, stdout_child, stderr_child = self._create_pipe()
         attribute_size = ctypes.c_size_t(0)
         self._kernel.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(attribute_size))
+        if not attribute_size.value:
+            for handle in (stdin_child, stdout_child, stderr_child):
+                self._kernel.CloseHandle(handle)
+            self._raise_last_error("InitializeProcThreadAttributeList(size)")
         attribute_buffer = ctypes.create_string_buffer(attribute_size.value)
         attr = ctypes.cast(attribute_buffer, wintypes.LPVOID)
         if not self._kernel.InitializeProcThreadAttributeList(attr, 2, 0, ctypes.byref(attribute_size)):
+            for handle in (stdin_child, stdout_child, stderr_child):
+                self._kernel.CloseHandle(handle)
             self._raise_last_error("InitializeProcThreadAttributeList")
-
         sid = self._profile_sid
-        if not sid:
-            raise WindowsIsolationError("AppContainer profile SID is unavailable")
         security = SECURITY_CAPABILITIES(sid, None, 0, 0)
         handles = (wintypes.HANDLE * 3)(stdin_child, stdout_child, stderr_child)
         try:
@@ -411,18 +422,19 @@ class WindowsAppContainerProcess:
             offset += written.value
 
     async def _read_message(self, timeout: float) -> dict:
+        from .capability_runtime import MCPProtocolError
         try:
             line = await asyncio.wait_for(asyncio.to_thread(self._read_line_sync), timeout=timeout)
         except asyncio.TimeoutError as exc:
-            raise RuntimeError("MCP response timed out") from exc
+            raise MCPProtocolError("MCP response timed out") from exc
         except (EOFError, ValueError) as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise MCPProtocolError(str(exc)) from exc
         try:
             message = json.loads(line)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise RuntimeError("MCP process emitted invalid JSON") from exc
+            raise MCPProtocolError("MCP process emitted invalid JSON") from exc
         if not isinstance(message, dict):
-            raise RuntimeError("MCP message must be an object")
+            raise MCPProtocolError("MCP message must be an object")
         return message
 
     async def _request(self, method: str, params: dict, timeout: float | None = None) -> dict:
@@ -433,8 +445,12 @@ class WindowsAppContainerProcess:
                              separators=(",", ":")).encode() + b"\n"
         if len(payload) > self.policy.max_message_bytes:
             raise MCPProtocolError("MCP request exceeds configured size")
-        await asyncio.to_thread(self._write_sync, payload)
         deadline = time.monotonic() + (timeout or self.policy.timeout_seconds)
+        try:
+            await asyncio.wait_for(asyncio.to_thread(self._write_sync, payload),
+                                   timeout=max(0.001, deadline - time.monotonic()))
+        except asyncio.TimeoutError as exc:
+            raise MCPProtocolError("MCP stdin write timed out") from exc
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
