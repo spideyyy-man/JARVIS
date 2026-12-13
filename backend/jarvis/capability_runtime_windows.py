@@ -476,7 +476,7 @@ class WindowsAppContainerProcess:
         if package.is_symlink() or not package.resolve(strict=True).is_dir():
             raise WindowsIsolationError("Capability package path must be a real directory")
         self.package_dir = package.resolve(strict=True)
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*", self.module):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:[.][A-Za-z_][A-Za-z0-9_]*)*", self.module):
             raise WindowsIsolationError("Invalid Python module entry point")
         if self.policy.network:
             raise WindowsIsolationError("Network capabilities are not supported")
