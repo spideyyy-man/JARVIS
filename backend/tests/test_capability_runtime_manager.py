@@ -110,3 +110,18 @@ def test_runtime_manager_marks_prior_processes_stopped_after_restart(jarvis, tmp
     assert item["status"] == "stopped"
     assert item["process_alive"] is False
     assert "restarted" in item["last_error"]
+
+
+def test_runtime_health_marks_unexpected_process_exit_as_failed(jarvis, tmp_path):
+    request_id, _ = installed_request(jarvis, tmp_path)
+    manager = CapabilityRuntimeManager(jarvis)
+    dead = FakeProcess(Path(jarvis.settings.data_dir), "example.server", None)
+    dead.process.returncode = 9
+    manager._processes[request_id] = dead
+    jarvis.db.execute(
+        "INSERT INTO capability_runtimes(request_id,module,status,tools,last_error,started,stopped,updated) "
+        "VALUES(?,?,'running','[]','',1,NULL,1)", (request_id, "example.server"))
+    item = next(row for row in manager.list() if row["id"] == request_id)
+    assert item["status"] == "failed"
+    assert item["process_alive"] is False
+    assert "exited unexpectedly" in item["last_error"]
