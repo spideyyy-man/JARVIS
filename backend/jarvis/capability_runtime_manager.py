@@ -76,8 +76,16 @@ class CapabilityRuntimeManager:
                     tools = json.loads(runtime["tools"])
                 except (TypeError, ValueError):
                     tools = []
+                alive = self._is_alive(item["id"])
+                if runtime["status"] == "running" and not alive:
+                    runtime["status"] = "failed"
+                    runtime["last_error"] = "Runtime process exited unexpectedly; owner must review and restart it."
+                    self.app.db.execute(
+                        "UPDATE capability_runtimes SET status='failed',tools='[]',last_error=?,updated=? WHERE request_id=? AND status='running'",
+                        (runtime["last_error"], time.time(), item["id"]))
+                    tools = []
                 output.append({**item, **runtime, "install_status": item["status"], "tools": tools,
-                               "process_alive": self._is_alive(item["id"])})
+                               "process_alive": alive})
             else:
                 output.append({**item, "install_status": item["status"], "module": "", "status": "stopped", "tools": [],
                                "last_error": "", "started": None, "stopped": None, "process_alive": False})
