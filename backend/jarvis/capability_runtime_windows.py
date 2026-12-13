@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from ctypes import wintypes
@@ -185,8 +184,11 @@ class WindowsAppContainerProcess:
         self._userenv.CreateAppContainerProfile.restype = ctypes.c_long
         self._userenv.DeleteAppContainerProfile.argtypes = [wintypes.LPCWSTR]
         self._userenv.DeleteAppContainerProfile.restype = ctypes.c_long
-        self._userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID)]
-        self._userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
+        self._userenv.GetAppContainerFolderPath.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPWSTR)]
+        self._userenv.GetAppContainerFolderPath.restype = ctypes.c_long
+        self._ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+        self._ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        self._ole32.CoTaskMemFree.restype = None
         self._advapi.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
         self._advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
         self._advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
@@ -198,18 +200,6 @@ class WindowsAppContainerProcess:
     def _raise_last_error(label: str):
         code = ctypes.get_last_error()
         raise WindowsIsolationError(f"{label} failed (Win32 error {code})")
-
-    def _acl(self, path: Path, grant: str):
-        icacls = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe"
-        args = [str(icacls), str(path), grant, f"*{self._sid_string}:{'(OI)(CI)(RX)' if grant == '/grant' else ''}"]
-        if grant == "/grant":
-            args[-1] = f"*{self._sid_string}:(OI)(CI)(RX)"
-        completed = subprocess.run(args + ["/T", "/C", "/Q"], stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   shell=False, timeout=90, check=False)
-        if completed.returncode != 0:
-            raise WindowsIsolationError(f"Could not apply AppContainer ACL to {path}")
-        self._acl_paths.append(path)
 
     def _grant(self, path: Path, permission: str, recursive: bool = True):
         icacls = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe"
