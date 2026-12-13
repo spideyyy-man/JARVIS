@@ -6,10 +6,12 @@ It intentionally fails if AppContainer setup or its tested restrictions are unav
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
 import socket
 import sys
 import threading
+from ctypes import wintypes
 from pathlib import Path
 
 import pytest
@@ -33,7 +35,7 @@ def test_appcontainer_has_no_network_and_only_scoped_file_access(tmp_path):
 
     module.write_text(
         """
-import json, os, socket, sys
+import json, os, socket, subprocess, sys
 from pathlib import Path
 
 PACKAGE = Path(__file__).parent
@@ -69,6 +71,8 @@ for raw in sys.stdin:
             result["private_temp_writable"] = False
             result["private_temp_error"] = repr(exc)
             result["temp_env"] = os.environ.get("TEMP", "")
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], close_fds=True)
+        result["child_pid"] = child.pid
         reply(request_id, {"content":[{"type":"text","text":json.dumps(result)}]})
     elif method == "notifications/initialized":
         pass
@@ -102,8 +106,22 @@ for raw in sys.stdin:
             assert payload["package_read_only"], "AppContainer modified its installed package"
             assert payload["private_temp_writable"], f"AppContainer private temp failure: {payload}"
             assert not accepted_connections, "host listener accepted a connection from the AppContainer"
+            child_pid = payload["child_pid"]
         finally:
             await runtime.stop()
+        # Job Object termination must reap descendants as well as the MCP leader.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        child_handle = kernel.OpenProcess(0x00100000, False, child_pid)  # SYNCHRONIZE
+        if child_handle:
+            try:
+                assert kernel.WaitForSingleObject(child_handle, 3000) == 0, "Job Object left an MCP child process running"
+            finally:
+                kernel.CloseHandle(child_handle)
 
     try:
         asyncio.run(exercise())
