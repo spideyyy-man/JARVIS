@@ -16,8 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.capability_runtime import RuntimePolicy
-from jarvis.capability_runtime_windows import WindowsAppContainerProcess
+from jarvis.capability_runtime import IsolatedMCPProcess, RuntimePolicy
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows AppContainer APIs")
@@ -93,13 +92,15 @@ for raw in sys.stdin:
     accept_thread = threading.Thread(target=accept_probe, daemon=True)
     accept_thread.start()
 
-    runtime = WindowsAppContainerProcess(str(package), "probe_server", RuntimePolicy())
+    runtime = IsolatedMCPProcess(str(package), "probe_server", RuntimePolicy())
     async def exercise():
         try:
             tools = await runtime.start()
             assert [tool["name"] for tool in tools] == ["probe"]
-            assert runtime.is_appcontainer(), "child token is not an AppContainer token"
-            assert runtime.job_handle, "process was not assigned a managed Job Object"
+            windows_runtime = runtime._windows_runtime
+            assert windows_runtime is not None
+            assert windows_runtime.is_appcontainer(), "child token is not an AppContainer token"
+            assert windows_runtime.job_handle, "process was not assigned a managed Job Object"
             response = await runtime.call_tool("probe", {})
             payload = json.loads(response["result"]["content"][0]["text"])
             assert payload["loopback_blocked"], "AppContainer unexpectedly reached host loopback"
