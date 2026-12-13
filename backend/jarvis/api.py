@@ -497,6 +497,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(409, str(e))
         except RuntimeError as e:
             raise HTTPException(502, str(e))
+        except Exception:
+            raise HTTPException(502, "Installation failed; inspect the capability request status and audit log")
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")
