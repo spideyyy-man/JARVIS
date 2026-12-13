@@ -76,10 +76,10 @@ class CapabilityRuntimeManager:
                     tools = json.loads(runtime["tools"])
                 except (TypeError, ValueError):
                     tools = []
-                output.append({**item, **runtime, "tools": tools,
+                output.append({**item, **runtime, "install_status": item["status"], "tools": tools,
                                "process_alive": self._is_alive(item["id"])})
             else:
-                output.append({**item, "module": "", "status": "stopped", "tools": [],
+                output.append({**item, "install_status": item["status"], "module": "", "status": "stopped", "tools": [],
                                "last_error": "", "started": None, "stopped": None, "process_alive": False})
         return output
 
