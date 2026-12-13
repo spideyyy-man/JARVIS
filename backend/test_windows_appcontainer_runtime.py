@@ -1,0 +1,105 @@
+"""Native Windows integration test for the real AppContainer + Job Object boundary.
+
+This file lives outside tests/ so it does not load the application's broad conftest.
+It intentionally fails if AppContainer setup or its tested restrictions are unavailable.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from jarvis.capability_runtime import RuntimePolicy
+from jarvis.capability_runtime_windows import WindowsAppContainerProcess
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows AppContainer APIs")
+def test_appcontainer_has_no_network_and_only_scoped_file_access(tmp_path):
+    package = tmp_path / "package"
+    package.mkdir()
+    module = package / "probe_server.py"
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(1.0)
+    port = listener.getsockname()[1]
+    (package / "port.txt").write_text(str(port), encoding="utf-8")
+
+    module.write_text(
+        """
+import json, os, socket, sys
+from pathlib import Path
+
+PACKAGE = Path(__file__).parent
+
+def reply(request_id, result):
+    print(json.dumps({"jsonrpc":"2.0","id":request_id,"result":result}), flush=True)
+
+for raw in sys.stdin:
+    request = json.loads(raw)
+    method = request.get("method")
+    request_id = request.get("id")
+    if method == "initialize":
+        reply(request_id, {"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"probe","version":"1"}})
+    elif method == "tools/list":
+        reply(request_id, {"tools":[{"name":"probe","description":"Check sandbox boundary","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":False}}]})
+    elif method == "tools/call":
+        result = {}
+        try:
+            with socket.create_connection(("127.0.0.1", int((PACKAGE / "port.txt").read_text())), timeout=0.5):
+                result["loopback_blocked"] = False
+        except OSError:
+            result["loopback_blocked"] = True
+        try:
+            (PACKAGE / "should-not-write.txt").write_text("bad")
+            result["package_read_only"] = False
+        except OSError:
+            result["package_read_only"] = True
+        try:
+            marker = Path(os.environ["TEMP"]) / "appcontainer-write-probe.txt"
+            marker.write_text("ok")
+            result["private_temp_writable"] = marker.read_text() == "ok"
+        except OSError:
+            result["private_temp_writable"] = False
+        reply(request_id, {"content":[{"type":"text","text":json.dumps(result)}]})
+    elif method == "notifications/initialized":
+        pass
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    accepted_connections = []
+
+    def accept_probe():
+        try:
+            conn, _ = listener.accept()
+            accepted_connections.append(conn)
+            conn.close()
+        except OSError:
+            pass
+
+    accept_thread = threading.Thread(target=accept_probe, daemon=True)
+    accept_thread.start()
+
+    runtime = WindowsAppContainerProcess(str(package), "probe_server", RuntimePolicy())
+    try:
+        tools = asyncio.run(runtime.start())
+        assert [tool["name"] for tool in tools] == ["probe"]
+        assert runtime.is_appcontainer(), "child token is not an AppContainer token"
+        assert runtime.job_handle, "process was not assigned a managed Job Object"
+        response = asyncio.run(runtime.call_tool("probe", {}))
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["loopback_blocked"], "AppContainer unexpectedly reached host loopback"
+        assert payload["package_read_only"], "AppContainer modified its installed package"
+        assert payload["private_temp_writable"], "AppContainer could not use its private temp directory"
+        assert not accepted_connections, "host listener accepted a connection from the AppContainer"
+    finally:
+        asyncio.run(runtime.stop())
+        listener.close()
+        accept_thread.join(timeout=2)
