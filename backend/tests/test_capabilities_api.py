@@ -1,3 +1,17 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from jarvis.api import create_app
+
+
+@pytest.fixture
+def client(jarvis):
+    token = jarvis.settings.api_token()
+    with TestClient(create_app(jarvis)) as test_client:
+        test_client.auth_headers = {"Authorization": f"Bearer {token}"}
+        yield test_client
+
+
 def test_capability_discovery_and_install_plan_approval(client, home):
     h = client.auth_headers
     inventory = client.get("/api/capabilities", headers=h)
