@@ -189,6 +189,8 @@ class WindowsAppContainerProcess:
         self._ole32 = ctypes.WinDLL("ole32", use_last_error=True)
         self._ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
         self._ole32.CoTaskMemFree.restype = None
+        self._advapi.FreeSid.argtypes = [wintypes.LPVOID]
+        self._advapi.FreeSid.restype = wintypes.LPVOID
         self._advapi.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
         self._advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
         self._advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
@@ -365,7 +367,7 @@ class WindowsAppContainerProcess:
                 self._raise_last_error("ResumeThread")
         finally:
             self._kernel.DeleteProcThreadAttributeList(attr)
-            self._kernel.LocalFree(sid)
+            self._advapi.FreeSid(sid)
             self._profile_sid = None
             self._kernel.CloseHandle(stdin_child)
             self._kernel.CloseHandle(stdout_child)
@@ -543,7 +545,7 @@ class WindowsAppContainerProcess:
             shutil.rmtree(self._temp_dir, ignore_errors=True)
             self._temp_dir = None
         if self._profile_sid:
-            self._kernel.LocalFree(self._profile_sid)
+            self._advapi.FreeSid(self._profile_sid)
             self._profile_sid = None
         if self._profile_created and self._profile_name:
             self._userenv.DeleteAppContainerProfile(self._profile_name)
