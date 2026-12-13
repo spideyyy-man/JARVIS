@@ -134,6 +134,7 @@ class WindowsAppContainerProcess:
         self._sid_string = None
         self._acl_paths: list[Path] = []
         self._temp_dir: Path | None = None
+        self._profile_folder: Path | None = None
         self._profile_created = False
         self._profile_sid = None
         self._temp_monitor_task = None
@@ -245,6 +246,7 @@ class WindowsAppContainerProcess:
             profile_folder = Path(folder.value)
         finally:
             self._ole32.CoTaskMemFree(ctypes.cast(folder, ctypes.c_void_p))
+        self._profile_folder = profile_folder
         temp_parent = profile_folder / "Temp"
         temp_parent.mkdir(parents=True, exist_ok=True)
         self._temp_dir = temp_parent / ("JARVIS-" + uuid.uuid4().hex)
