@@ -193,6 +193,7 @@ class CapabilityManager:
                     if k in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
         safe_env.update({"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
         log = ""
+        published = False
         try:
             if final_dir.exists():
                 raise ValueError("An installation directory already exists for this request")
@@ -253,6 +254,7 @@ class CapabilityManager:
             if installed.returncode:
                 raise RuntimeError("Offline wheel installation failed: " + log[-1200:])
             os.replace(target_dir, final_dir)
+            published = True
             now = time.time()
             self.app.db.execute(
                 "UPDATE capability_requests SET status='installed', install_path=?, install_log=?, installed_at=? WHERE id=? AND status='installing'",
@@ -272,7 +274,8 @@ class CapabilityManager:
                                   detail="Wheel unpacked into JARVIS-owned storage; not globally installed or launched.")
             return self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
         except Exception as exc:
-            shutil.rmtree(final_dir, ignore_errors=True)
+            if published:
+                shutil.rmtree(final_dir, ignore_errors=True)
             safe_error = _safe(str(exc))[:2000]
             self.app.db.execute(
                 "UPDATE capability_requests SET status='failed', install_log=? WHERE id=? AND status='installing'",
