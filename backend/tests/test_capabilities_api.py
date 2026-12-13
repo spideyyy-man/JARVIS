@@ -122,6 +122,12 @@ def test_runtime_api_requires_installed_package_and_owner_action(client, jarvis,
     assert started.json()["status"] == "running"
     assert started.json()["tools"][0]["name"] == "ping"
 
+    blocked_uninstall = client.post(
+        f"/api/capabilities/requests/{pending['id']}/uninstall",
+        json={"confirm": True}, headers=h,
+    )
+    assert blocked_uninstall.status_code == 409
+
     stopped = client.post(
         f"/api/capabilities/requests/{pending['id']}/runtime/stop", headers=h,
     )
