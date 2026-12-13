@@ -34,6 +34,7 @@ class RuntimePolicy:
     memory_bytes: int = 256 * 1024 * 1024
     cpu_seconds: int = 30
     max_processes: int = 32
+    max_temp_bytes: int = 64 * 1024 * 1024
     network: bool = False
 
 
@@ -228,6 +229,9 @@ class IsolatedMCPProcess:
             raise MCPProtocolError("MCP process is already running")
         if self._windows_runtime and self._windows_runtime.is_running:
             raise MCPProtocolError("MCP process is already running")
+        if self._windows_runtime is not None:
+            runtime, self._windows_runtime = self._windows_runtime, None
+            await runtime.stop()
         if sys.platform == "win32":
             from .capability_runtime_windows import WindowsAppContainerProcess
             self._windows_runtime = WindowsAppContainerProcess(self.package_dir, self.module, self.policy)
