@@ -12,12 +12,13 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from typing import Any
 
@@ -242,6 +243,14 @@ class CapabilityManager:
                 entries = archive.infolist()
                 if len(entries) > 10000 or sum(item.file_size for item in entries) > 250 * 1024 * 1024:
                     raise RuntimeError("Wheel contents exceed safety limits")
+                for item in entries:
+                    member = PurePosixPath(item.filename)
+                    if member.is_absolute() or ".." in member.parts or "\\" in item.filename:
+                        raise RuntimeError("Wheel contains an unsafe archive path")
+                    if stat.S_ISLNK(item.external_attr >> 16):
+                        raise RuntimeError("Wheel contains a symbolic link")
+                    if item.filename.endswith(".pth") or member.name in {"sitecustomize.py", "usercustomize.py"}:
+                        raise RuntimeError("Wheel contains Python startup hooks; refusing installation")
                 metadata_files = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
                 if len(metadata_files) != 1:
                     raise RuntimeError("Wheel metadata is missing or ambiguous")
