@@ -86,3 +86,20 @@ def test_tool_argument_validation_is_recursive():
     assert not _validate_value({"filters": {}, "tags": ["a"]}, schema)
     assert not _validate_value({"filters": {"enabled": True}, "tags": [42]}, schema)
     assert not _validate_value({"filters": {"enabled": True, "extra": 1}, "tags": []}, schema)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows CI gate")
+def test_native_windows_runtime_fails_closed(tmp_path):
+    package = tmp_path / "package"
+    package.mkdir()
+    with pytest.raises(IsolationUnavailable, match="Linux bubblewrap"):
+        build_sandbox_command(package, "demo")
+
+
+def test_runtime_rejects_unsafe_resource_policy(tmp_path):
+    package = tmp_path / "package"
+    package.mkdir()
+    with pytest.raises(ValueError, match="message limit"):
+        build_sandbox_command(package, "demo", RuntimePolicy(max_message_bytes=128), bwrap_path="/usr/bin/bwrap")
+    with pytest.raises(ValueError, match="timeouts"):
+        build_sandbox_command(package, "demo", RuntimePolicy(timeout_seconds=0), bwrap_path="/usr/bin/bwrap")
