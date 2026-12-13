@@ -233,9 +233,21 @@ class WindowsAppContainerProcess:
         try:
             self._sid_string = sid_text.value
         finally:
-            self._kernel.LocalFree(sid_text)
+            self._kernel.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
 
-        self._temp_dir = Path(tempfile.mkdtemp(prefix="jarvis-cap-"))
+        folder = wintypes.LPWSTR()
+        hr = self._userenv.GetAppContainerFolderPath(self._sid_string, ctypes.byref(folder))
+        if hr < 0 or not folder:
+            raise WindowsIsolationError(f"GetAppContainerFolderPath failed (HRESULT 0x{hr & 0xffffffff:08x})")
+        try:
+            profile_folder = Path(folder.value)
+        finally:
+            self._ole32.CoTaskMemFree(ctypes.cast(folder, ctypes.c_void_p))
+        temp_parent = profile_folder / "Temp"
+        temp_parent.mkdir(parents=True, exist_ok=True)
+        self._temp_dir = temp_parent / ("JARVIS-" + uuid.uuid4().hex)
+        self._temp_dir.mkdir()
+
         self._grant(self.package_dir, "RX")
         runtime_root = Path(sys.base_prefix).resolve(strict=True)
         self._grant(runtime_root, "RX")
