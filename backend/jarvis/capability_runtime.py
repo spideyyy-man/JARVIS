@@ -168,6 +168,7 @@ class IsolatedMCPProcess:
         self.module = module
         self.policy = policy or RuntimePolicy()
         self.process: asyncio.subprocess.Process | None = None
+        self._windows_runtime = None
         self._next_id = 1
         self.tools: dict[str, dict] = {}
 
@@ -225,6 +226,19 @@ class IsolatedMCPProcess:
     async def start(self) -> list[dict]:
         if self.process and self.process.returncode is None:
             raise MCPProtocolError("MCP process is already running")
+        if self._windows_runtime and self._windows_runtime.is_running:
+            raise MCPProtocolError("MCP process is already running")
+        if sys.platform == "win32":
+            from .capability_runtime_windows import WindowsAppContainerProcess
+            self._windows_runtime = WindowsAppContainerProcess(self.package_dir, self.module, self.policy)
+            try:
+                self.tools = {item["name"]: item for item in await self._windows_runtime.start()}
+                return list(self.tools.values())
+            except Exception:
+                await self._windows_runtime.stop()
+                self._windows_runtime = None
+                self.tools = {}
+                raise
         command = build_sandbox_command(self.package_dir, self.module, self.policy)
         try:
             self.process = await asyncio.create_subprocess_exec(
@@ -265,6 +279,8 @@ class IsolatedMCPProcess:
             raise
 
     async def call_tool(self, name: str, arguments: dict) -> dict:
+        if self._windows_runtime is not None:
+            return await self._windows_runtime.call_tool(name, arguments)
         if name not in self.tools:
             raise MCPProtocolError("Tool is not in the validated tools/list inventory")
         schema = self.tools[name]["inputSchema"]
@@ -280,6 +296,11 @@ class IsolatedMCPProcess:
         return {"untrusted": True, "result": result}
 
     async def stop(self) -> None:
+        if self._windows_runtime is not None:
+            runtime, self._windows_runtime = self._windows_runtime, None
+            await runtime.stop()
+            self.tools = {}
+            return
         process, self.process = self.process, None
         self.tools = {}
         if not process or process.returncode is not None:
