@@ -52,8 +52,9 @@ explicit dotted Python module entry point (for example, `{"module":"package.serv
 The owner can stop it with `POST /api/capabilities/requests/{id}/runtime/stop`.
 The install directory and its `site-packages` child are revalidated before launch;
 the module name is restricted to Python identifiers. Runtime state and discovered
-tool metadata are persisted for health visibility, but a JARVIS restart marks any
-previously running runtime stopped and never relaunches it. JARVIS shutdown stops
+tool metadata are persisted for health visibility; an unexpected leader-process exit
+is surfaced as failed. A JARVIS restart marks any previously running runtime stopped
+and never relaunches it. JARVIS shutdown stops
 managed process trees.
 
 The UI exposes the module entry point and separate Start/Stop controls only after
