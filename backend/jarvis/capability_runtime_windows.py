@@ -357,8 +357,9 @@ class WindowsAppContainerProcess:
                 "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                 "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
                 "PATH": str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"),
-                "LOCALAPPDATA": str(self._profile_folder),
-                "TEMP": str(self._temp_dir), "TMP": str(self._temp_dir),
+                # Pass the host LocalAppData root. Windows rewrites it to this
+                # AppContainer's profile path and derives TEMP/TMP from that.
+                "LOCALAPPDATA": os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")),
                 "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
             }
             env_block = ctypes.create_unicode_buffer(
