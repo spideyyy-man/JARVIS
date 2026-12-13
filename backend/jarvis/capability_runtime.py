@@ -1,7 +1,7 @@
 """Fail-closed isolated MCP runtime for JARVIS-managed Python capabilities.
 
 Only a verified package directory and a Python module entry point are accepted.
-The runtime is Linux+bubblewrap only in this milestone; unsupported hosts stay disabled.
+Linux uses bubblewrap; Windows uses AppContainer plus a Job Object.
 """
 from __future__ import annotations
 
