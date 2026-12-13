@@ -61,6 +61,10 @@ def test_secret_redaction_helper_preserves_environment_references():
     assert _safe({"API_KEY": "literal-secret", "MODE": "${SAFE_MODE}"}) == {
         "API_KEY": "[REDACTED]", "MODE": "${SAFE_MODE}"
     }
+    assert _safe(["--token", "literal-secret", "--api-key=embedded-secret"]) == [
+        "--token", "[REDACTED]", "--api-key=[REDACTED]"
+    ]
+    assert _safe("https://host.example/mcp?token=literal-secret") == "https://host.example/mcp?token=[REDACTED]"
 
 
 def test_installer_hash_verifies_and_unpacks_only_into_managed_storage(jarvis, tmp_path, monkeypatch):
