@@ -199,19 +199,21 @@ class CapabilityManager:
             raise ValueError("Installation request is already processing or has changed state")
 
         root = Path(self.app.settings.data_dir) / "capabilities"
-        root.mkdir(parents=True, exist_ok=True)
         final_dir = root / request_id
-        temp_dir = Path(tempfile.mkdtemp(prefix=f".{request_id}-", dir=root))
-        wheel_dir = temp_dir / "wheelhouse"
-        target_dir = temp_dir / "site-packages"
-        wheel_dir.mkdir()
-        safe_env = {k: v for k, v in os.environ.items()
-                    if k in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
-        safe_env.update({"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
+        temp_dir: Path | None = None
         log = ""
         published = False
         try:
+            root.mkdir(parents=True, exist_ok=True)
             if final_dir.exists():
+                raise ValueError("An installation directory already exists for this request")
+            temp_dir = Path(tempfile.mkdtemp(prefix=f".{request_id}-", dir=root))
+            wheel_dir = temp_dir / "wheelhouse"
+            target_dir = temp_dir / "site-packages"
+            wheel_dir.mkdir()
+            safe_env = {k: v for k, v in os.environ.items()
+                        if k in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
+            safe_env.update({"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
                 raise ValueError("An installation directory already exists for this request")
             requirement = f"{row['package']}=={row['version']}"
             download_cmd = [
@@ -310,7 +312,8 @@ class CapabilityManager:
                                   outcome="failed", detail=safe_error)
             raise
         finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
 
     def decide(self, request_id: str, approve: bool, note: str = "") -> dict:
         row = self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
