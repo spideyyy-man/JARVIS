@@ -96,9 +96,12 @@ class CapabilityRuntimeManager:
             raise ValueError("Enter a valid dotted Python module name (for example: package.server)")
         async with self._lock(request_id):
             row = self._request(request_id)
-            current = self.app.db.one("SELECT * FROM capability_runtimes WHERE request_id=?", (request_id,))
-            if request_id in self._processes and self._processes[request_id].is_running:
-                raise ValueError("Capability runtime is already running; stop it before changing its entry module")
+            existing = self._processes.get(request_id)
+            if existing is not None:
+                if self._is_alive(request_id):
+                    raise ValueError("Capability runtime is already running; stop it before changing its entry module")
+                await existing.stop()
+                self._processes.pop(request_id, None)
             now = time.time()
             self.app.db.execute(
                 "INSERT INTO capability_runtimes(request_id,module,status,tools,last_error,started,stopped,updated) "
@@ -135,11 +138,18 @@ class CapabilityRuntimeManager:
             self.app.db.execute(
                 "UPDATE capability_runtimes SET status='stopping',updated=? WHERE request_id=?",
                 (time.time(), request_id))
-            if process:
-                await process.stop()
+            try:
+                if process:
+                    await process.stop()
+            except Exception as exc:
+                now = time.time()
+                self.app.db.execute(
+                    "UPDATE capability_runtimes SET status='failed',tools='[]',last_error=?,stopped=?,updated=? WHERE request_id=?",
+                    (f"Runtime stop failed: {str(exc)[:800]}", now, now, request_id))
+                raise
             now = time.time()
             self.app.db.execute(
-                "UPDATE capability_runtimes SET status='stopped',tools='[]',stopped=?,updated=? WHERE request_id=?",
+                "UPDATE capability_runtimes SET status='stopped',tools='[]',last_error='',stopped=?,updated=? WHERE request_id=?",
                 (now, now, request_id))
             self.app.audit.record(actor="user", tool="capability.runtime.stop", level="confirm",
                                   decision="owner-stopped", args={"request_id": request_id},
