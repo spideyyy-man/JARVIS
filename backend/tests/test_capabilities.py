@@ -167,3 +167,38 @@ def test_installer_does_not_remove_preexisting_install_directory(jarvis):
     else:
         raise AssertionError("installer overwrote an existing install directory")
     assert marker.read_text(encoding="utf-8") == "preserve"
+
+def test_installer_rejects_python_startup_hooks(jarvis, tmp_path, monkeypatch):
+    import hashlib
+    import subprocess
+    import zipfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    wheel = tmp_path / "hook_demo-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("evil.pth", "import os; os.system('echo unsafe')")
+        archive.writestr("hook_demo-1.0.0.dist-info/METADATA",
+                         "Metadata-Version: 2.1\nName: hook-demo\nVersion: 1.0.0\n\n")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+
+    def fake_run(command, **kwargs):
+        if "download" in command:
+            Path(command[command.index("--dest") + 1], wheel.name).write_bytes(wheel.read_bytes())
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Hook demo", package="hook-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="test startup hook",
+        permissions=[], dependencies=[], risk="low", integrity_sha256=digest,
+    )
+    manager.decide(request["id"], True)
+    try:
+        manager.install(request["id"])
+    except RuntimeError as exc:
+        assert "startup hooks" in str(exc)
+    else:
+        raise AssertionError("installer accepted a Python startup hook")
+    assert manager.requests()[0]["status"] == "failed"
