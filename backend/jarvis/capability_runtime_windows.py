@@ -247,10 +247,8 @@ class WindowsAppContainerProcess:
         finally:
             self._ole32.CoTaskMemFree(ctypes.cast(folder, ctypes.c_void_p))
         self._profile_folder = profile_folder
-        temp_parent = profile_folder / "Temp"
-        temp_parent.mkdir(parents=True, exist_ok=True)
-        self._temp_dir = temp_parent / ("JARVIS-" + uuid.uuid4().hex)
-        self._temp_dir.mkdir()
+        self._temp_dir = profile_folder / "Temp"
+        self._temp_dir.mkdir(parents=True, exist_ok=True)
 
         self._grant(self.package_dir, "RX")
         runtime_root = Path(sys.base_prefix).resolve(strict=True)
