@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-import hashlib
 import json
 import os
 import subprocess
@@ -52,7 +51,8 @@ JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x00000001
 JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x00000004
 TOKEN_QUERY = 0x0008
 TOKEN_IS_APPCONTAINER = 29
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_IS_APPCONTAINER = 29
 
 
 class SECURITY_ATTRIBUTES(ctypes.Structure):
@@ -136,6 +136,9 @@ class WindowsAppContainerProcess:
         self._acl_paths: list[Path] = []
         self._temp_dir: Path | None = None
         self._profile_created = False
+        self._profile_sid = None
+        self._temp_monitor_task = None
+        self._temp_quota_exceeded = False
         self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self._userenv = ctypes.WinDLL("userenv", use_last_error=True)
         self._advapi = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -233,6 +236,7 @@ class WindowsAppContainerProcess:
         if hr < 0 or not sid:
             raise WindowsIsolationError(f"CreateAppContainerProfile failed (HRESULT 0x{hr & 0xffffffff:08x})")
         self._profile_created = True
+        self._profile_sid = sid
         sid_text = wintypes.LPWSTR()
         if not self._advapi.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
             self._raise_last_error("ConvertSidToStringSidW")
@@ -302,12 +306,9 @@ class WindowsAppContainerProcess:
         if not self._kernel.InitializeProcThreadAttributeList(attr, 2, 0, ctypes.byref(attribute_size)):
             self._raise_last_error("InitializeProcThreadAttributeList")
 
-        sid = wintypes.LPVOID()
-        # Re-derive the profile SID from its unique profile name.
-        derive = self._userenv.DeriveAppContainerSidFromAppContainerName
-        derive.restype = wintypes.HRESULT
-        if derive(self._profile_name, ctypes.byref(sid)) < 0 or not sid:
-            self._raise_last_error("DeriveAppContainerSidFromAppContainerName")
+        sid = self._profile_sid
+        if not sid:
+            raise WindowsIsolationError("AppContainer profile SID is unavailable")
         security = SECURITY_CAPABILITIES(sid, None, 0, 0)
         handles = (wintypes.HANDLE * 3)(stdin_child, stdout_child, stderr_child)
         try:
@@ -363,6 +364,7 @@ class WindowsAppContainerProcess:
         finally:
             self._kernel.DeleteProcThreadAttributeList(attr)
             self._kernel.LocalFree(sid)
+            self._profile_sid = None
             self._kernel.CloseHandle(stdin_child)
             self._kernel.CloseHandle(stdout_child)
             self._kernel.CloseHandle(stderr_child)
@@ -397,7 +399,8 @@ class WindowsAppContainerProcess:
         while offset < len(payload):
             written = wintypes.DWORD()
             chunk = payload[offset:]
-            if not self._kernel.WriteFile(self.stdin_write, chunk, len(chunk), ctypes.byref(written), None):
+            buffer = ctypes.create_string_buffer(chunk)
+            if not self._kernel.WriteFile(self.stdin_write, ctypes.byref(buffer), len(chunk), ctypes.byref(written), None):
                 self._raise_last_error("WriteFile(MCP stdin)")
             if written.value <= 0:
                 raise WindowsIsolationError("MCP stdin pipe accepted zero bytes")
@@ -457,12 +460,15 @@ class WindowsAppContainerProcess:
             raise WindowsIsolationError("Network capabilities are not supported")
         if self.policy.max_message_bytes < 1024 or self.policy.max_message_bytes > 8 * 1024 * 1024:
             raise WindowsIsolationError("Invalid MCP message size policy")
-        if self.policy.max_processes < 1 or self.policy.memory_bytes < 64 * 1024 * 1024:
+        if (self.policy.max_processes < 1 or self.policy.memory_bytes < 64 * 1024 * 1024
+                or getattr(self.policy, "max_temp_bytes", 64 * 1024 * 1024) < 1024 * 1024
+                or self.policy.cpu_seconds < 1):
             raise WindowsIsolationError("Invalid resource policy")
         try:
             self._create_profile()
             self._create_job()
             self._launch()
+            self._temp_monitor_task = asyncio.create_task(self._monitor_temp())
             await self._request("initialize", {
                 "protocolVersion": "2024-11-05", "capabilities": {},
                 "clientInfo": {"name": "JARVIS", "version": "1"},
@@ -489,7 +495,32 @@ class WindowsAppContainerProcess:
             await self.stop()
             raise
 
+    def _temp_size(self) -> int:
+        if not self._temp_dir or not self._temp_dir.exists():
+            return 0
+        total = 0
+        for root, _, files in os.walk(self._temp_dir):
+            for filename in files:
+                try:
+                    total += (Path(root) / filename).stat().st_size
+                except OSError:
+                    continue
+        return total
+
+    async def _monitor_temp(self):
+        limit = int(getattr(self.policy, "max_temp_bytes", 64 * 1024 * 1024))
+        while self.is_running:
+            size = await asyncio.to_thread(self._temp_size)
+            if size > limit:
+                self._temp_quota_exceeded = True
+                if self.job_handle:
+                    self._kernel.TerminateJobObject(self.job_handle, 1223)
+                return
+            await asyncio.sleep(0.25)
+
     async def call_tool(self, name: str, arguments: dict) -> dict:
+        if self._temp_quota_exceeded:
+            raise RuntimeError("Capability exceeded its private temporary-storage limit and was terminated")
         from .capability_runtime import MCPProtocolError, _schema_type_ok, _validate_value
         if name not in self.tools:
             raise MCPProtocolError("Tool is not in the validated tools/list inventory")
@@ -509,12 +540,18 @@ class WindowsAppContainerProcess:
             import shutil
             shutil.rmtree(self._temp_dir, ignore_errors=True)
             self._temp_dir = None
+        if self._profile_sid:
+            self._kernel.LocalFree(self._profile_sid)
+            self._profile_sid = None
         if self._profile_created and self._profile_name:
             self._userenv.DeleteAppContainerProfile(self._profile_name)
             self._profile_created = False
 
     async def stop(self):
         self.tools = {}
+        if self._temp_monitor_task:
+            self._temp_monitor_task.cancel()
+            self._temp_monitor_task = None
         if self.job_handle:
             self._kernel.TerminateJobObject(self.job_handle, 1)
         if self.process_handle:
