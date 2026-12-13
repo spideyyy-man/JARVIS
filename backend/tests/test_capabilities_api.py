@@ -39,3 +39,35 @@ def test_capability_discovery_and_install_plan_approval(client, home):
     assert client.post(f"/api/capabilities/requests/{request['id']}/decide",
                        json={"approve": True}, headers=h).status_code == 409
     assert client.post("/api/capabilities/requests", json={**body, "version": "latest"}, headers=h).status_code == 400
+
+
+def test_capability_uninstall_api_requires_explicit_confirmation(client, jarvis):
+    from pathlib import Path
+
+    h = client.auth_headers
+    body = {
+        "name": "API uninstall test", "package": "api-uninstall-test", "version": "1.0.0",
+        "source": "https://pypi.org/simple", "integrity_sha256": "c" * 64, "reason": "Test managed uninstall",
+        "permissions": [], "dependencies": [], "risk": "low",
+    }
+    request = client.post("/api/capabilities/requests", json=body, headers=h).json()
+    root = Path(jarvis.settings.data_dir) / "capabilities"
+    root.mkdir(parents=True, exist_ok=True)
+    install_dir = root / request["id"]
+    install_dir.mkdir()
+    (install_dir / "module.py").write_text("VALUE=1", encoding="utf-8")
+    jarvis.db.execute(
+        "UPDATE capability_requests SET status='installed', install_path=? WHERE id=?",
+        (str(install_dir), request["id"]),
+    )
+
+    denied = client.post(f"/api/capabilities/requests/{request['id']}/uninstall",
+                         json={"confirm": False}, headers=h)
+    assert denied.status_code == 409
+    assert install_dir.exists()
+
+    removed = client.post(f"/api/capabilities/requests/{request['id']}/uninstall",
+                          json={"confirm": True}, headers=h)
+    assert removed.status_code == 200
+    assert removed.json()["status"] == "uninstalled"
+    assert not install_dir.exists()
