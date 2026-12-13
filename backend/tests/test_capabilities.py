@@ -202,3 +202,58 @@ def test_installer_rejects_python_startup_hooks(jarvis, tmp_path, monkeypatch):
     else:
         raise AssertionError("installer accepted a Python startup hook")
     assert manager.requests()[0]["status"] == "failed"
+
+def test_agent_can_lookup_pypi_wheel_and_queue_owner_approval(jarvis, ctx, monkeypatch):
+    import asyncio
+    import httpx
+
+    payload = {
+        "info": {"name": "tiny-demo", "version": "1.0.0", "summary": "test package",
+                 "requires_python": ">=3.11", "requires_dist": None},
+        "urls": [{
+            "packagetype": "bdist_wheel", "filename": "tiny_demo-1.0.0-py3-none-any.whl",
+            "yanked": False, "digests": {"sha256": "a" * 64},
+        }],
+    }
+    original_client = httpx.AsyncClient
+
+    def handler(request):
+        assert request.url.host == "pypi.org"
+        return httpx.Response(200, json=payload)
+
+    def mock_client(*args, **kwargs):
+        return original_client(transport=httpx.MockTransport(handler), *args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", mock_client)
+    lookup = jarvis.tools.get("capability_lookup_python_package")
+    result = asyncio.run(lookup.handler(ctx, package="tiny-demo", version="1.0.0"))
+    assert result["supported"] is True
+    assert result["wheel"]["sha256"] == "a" * 64
+
+    prepare = jarvis.tools.get("capability_request_python_install")
+    queued = prepare.handler(ctx, package="tiny-demo", version="1.0.0",
+                             integrity_sha256="a" * 64, reason="Need the approved package")
+    assert queued["status"] == "pending_owner_approval"
+    assert jarvis.capabilities_manager.requests()[0]["status"] == "pending"
+
+
+def test_agent_tool_refuses_packages_with_dependencies(jarvis, ctx, monkeypatch):
+    import asyncio
+    import httpx
+
+    payload = {
+        "info": {"name": "has-deps", "version": "2.0.0", "requires_dist": ["dependency>=1"]},
+        "urls": [{
+            "packagetype": "bdist_wheel", "filename": "has_deps-2.0.0-py3-none-any.whl",
+            "yanked": False, "digests": {"sha256": "b" * 64},
+        }],
+    }
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda *args, **kwargs: original_client(
+                            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+                            *args, **kwargs))
+    lookup = jarvis.tools.get("capability_lookup_python_package")
+    result = asyncio.run(lookup.handler(ctx, package="has-deps", version="2.0.0"))
+    assert result["supported"] is False
+    assert result["requires_dist"] == ["dependency>=1"]
