@@ -1,4 +1,4 @@
-"""Native Windows CI gate: verify capability launch stays disabled without a sandbox."""
+"""Native Windows regression gate: the Linux bubblewrap builder must not be used on Windows."""
 import sys
 from pathlib import Path
 
@@ -8,7 +8,7 @@ from jarvis.capability_runtime import IsolationUnavailable, build_sandbox_comman
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows CI only")
-def test_windows_capability_runtime_fails_closed(tmp_path):
+def test_linux_bubblewrap_builder_is_not_a_windows_fallback(tmp_path):
     package = tmp_path / "package"
     package.mkdir()
     with pytest.raises(IsolationUnavailable, match="Linux bubblewrap"):
