@@ -359,6 +359,7 @@ class WindowsAppContainerProcess:
                 "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                 "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
                 "PATH": str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"),
+                "LOCALAPPDATA": str(self._profile_folder),
                 "TEMP": str(self._temp_dir), "TMP": str(self._temp_dir),
                 "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1",
             }
