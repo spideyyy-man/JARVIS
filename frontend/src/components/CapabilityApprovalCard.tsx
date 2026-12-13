@@ -26,8 +26,14 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
     try {
       const updated = await api.installCapabilityRequest(current.id);
       setCurrent(updated); onDecided();
-    } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
-    finally { setInstalling(false); }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+      try {
+        const latest = (await api.capabilityRequests()).find((item) => item.id === current.id);
+        if (latest) setCurrent(latest);
+        onDecided();
+      } catch { /* Keep the original install error visible. */ }
+    } finally { setInstalling(false); }
   };
   const Icon = pending ? ShieldAlert : current.status === "rejected" || current.status === "failed" ? ShieldX : ShieldCheck;
   return <article className={`approval ${pending ? "is-pending" : "is-approved"}`} data-testid="capability-approval-card">
