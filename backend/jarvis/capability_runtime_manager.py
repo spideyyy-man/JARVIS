@@ -55,6 +55,14 @@ class CapabilityRuntimeManager:
             raise ValueError("The installed package directory is missing or unsafe")
         return {**row, "package_dir": package_dir}
 
+    def _is_alive(self, request_id: str) -> bool:
+        process = self._processes.get(request_id)
+        if process is None:
+            return False
+        if process._windows_runtime is not None:
+            return bool(process._windows_runtime.is_running)
+        return bool(process.process and process.process.returncode is None)
+
     def list(self) -> list[dict]:
         installed = self.app.db.query(
             "SELECT id, name, package, version, status, install_path FROM capability_requests "
@@ -69,7 +77,7 @@ class CapabilityRuntimeManager:
                 except (TypeError, ValueError):
                     tools = []
                 output.append({**item, **runtime, "tools": tools,
-                               "process_alive": item["id"] in self._processes and self._processes[item["id"]].is_running})
+                               "process_alive": self._is_alive(item["id"])})
             else:
                 output.append({**item, "module": "", "status": "stopped", "tools": [],
                                "last_error": "", "started": None, "stopped": None, "process_alive": False})
