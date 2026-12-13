@@ -52,7 +52,6 @@ def register(reg: ToolRegistry) -> None:
             "supported": not bool(requirements),
             "package": info.get("name", package),
             "version": selected_version,
-            "summary": info.get("summary", ""),
             "requires_python": info.get("requires_python", ""),
             "requires_dist": requirements,
             "wheel": {"filename": wheel["filename"], "sha256": wheel["digests"]["sha256"]},
