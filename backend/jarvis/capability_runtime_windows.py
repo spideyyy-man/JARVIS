@@ -465,7 +465,7 @@ class WindowsAppContainerProcess:
         if self.policy.max_message_bytes < 1024 or self.policy.max_message_bytes > 8 * 1024 * 1024:
             raise WindowsIsolationError("Invalid MCP message size policy")
         if (self.policy.max_processes < 1 or self.policy.memory_bytes < 64 * 1024 * 1024
-                or getattr(self.policy, "max_temp_bytes", 64 * 1024 * 1024) < 1024 * 1024
+                or self.policy.max_temp_bytes < 1024 * 1024
                 or self.policy.cpu_seconds < 1):
             raise WindowsIsolationError("Invalid resource policy")
         try:
@@ -512,7 +512,7 @@ class WindowsAppContainerProcess:
         return total
 
     async def _monitor_temp(self):
-        limit = int(getattr(self.policy, "max_temp_bytes", 64 * 1024 * 1024))
+        limit = int(self.policy.max_temp_bytes)
         while self.is_running:
             size = await asyncio.to_thread(self._temp_size)
             if size > limit:
@@ -554,8 +554,12 @@ class WindowsAppContainerProcess:
     async def stop(self):
         self.tools = {}
         if self._temp_monitor_task:
-            self._temp_monitor_task.cancel()
-            self._temp_monitor_task = None
+            task, self._temp_monitor_task = self._temp_monitor_task, None
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         if self.job_handle:
             self._kernel.TerminateJobObject(self.job_handle, 1)
         if self.process_handle:
