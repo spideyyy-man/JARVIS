@@ -44,3 +44,19 @@ jobs:
         run: npm ci
       - name: Typecheck and build
         run: npm run build
+
+
+  windows-fail-closed:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Verify native Windows runtime remains disabled
+        run: python -m pytest -q tests/test_capability_runtime.py
