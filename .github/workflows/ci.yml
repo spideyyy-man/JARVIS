@@ -25,8 +25,9 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install -e ".[dev]"
+      # Includes install approval, sandbox, lifecycle, crash recovery and uninstall safety coverage.
       - name: Run capability-management tests
-        run: python -m pytest -q tests/test_capabilities.py tests/test_capabilities_api.py
+        run: python -m pytest -q tests/test_capabilities.py tests/test_capabilities_api.py tests/test_capability_runtime.py tests/test_capability_runtime_manager.py
 
   frontend:
     runs-on: ubuntu-latest
@@ -44,3 +45,19 @@ jobs:
         run: npm ci
       - name: Typecheck and build
         run: npm run build
+
+
+  windows-appcontainer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Verify native Windows AppContainer isolation
+        run: python -m pytest -q test_windows_capability_gate.py test_windows_appcontainer_runtime.py

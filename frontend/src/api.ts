@@ -72,6 +72,12 @@ export interface CapabilityInstallRequest {
   status: string; created: number; decided: number | null; decision_note: string;
   integrity_sha256: string; install_path: string; install_log: string; installed_at: number | null;
 }
+export interface CapabilityRuntime {
+  id: string; name: string; package: string; version: string; install_status: string;
+  module: string; status: "stopped" | "starting" | "running" | "stopping" | "failed";
+  tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];
+  last_error: string; started: number | null; stopped: number | null; process_alive: boolean;
+}
 export interface Approval {
   id: string; tool: string; args: Record<string, unknown>; preview: string; agent: string; task_id: string | null;
   conversation_id: string | null; origin: { untrusted?: string[]; grantable?: boolean; [k: string]: unknown }; status: "pending" | "approved" | "executed" | "failed" | "denied";
@@ -237,6 +243,10 @@ export const api = {
   capabilityRequests: () => req<CapabilityInstallRequest[]>("GET", "/api/capabilities/requests"),
   decideCapabilityRequest: (id: string, approve: boolean, note = "") => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/decide`, { approve, note }),
   installCapabilityRequest: (id: string) => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/install`),
+  uninstallCapabilityRequest: (id: string) => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/uninstall`, { confirm: true }),
+  capabilityRuntimes: () => req<CapabilityRuntime[]>("GET", "/api/capabilities/runtimes"),
+  startCapabilityRuntime: (id: string, module: string) => req<CapabilityRuntime>("POST", `/api/capabilities/requests/${enc(id)}/runtime/start`, { module }),
+  stopCapabilityRuntime: (id: string) => req<CapabilityRuntime>("POST", `/api/capabilities/requests/${enc(id)}/runtime/stop`),
   capabilities: () => req<Record<string, unknown>[]>("GET", "/api/capabilities"),
   decide: (id: string, approve: boolean, scope: "once" | "task" = "once") => req<Approval>("POST", `/api/approvals/${enc(id)}/decide`, { approve, scope }),
   grants: () => req<Grant[]>("GET", "/api/grants"),
