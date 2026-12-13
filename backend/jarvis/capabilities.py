@@ -33,7 +33,20 @@ def _safe(value: Any, key: str = "") -> Any:
     if isinstance(value, dict):
         return {str(k): _safe(v, str(k)) for k, v in value.items()}
     if isinstance(value, list):
-        return [_safe(v) for v in value]
+        result, redact_next = [], False
+        for item in value:
+            if redact_next:
+                result.append("[REDACTED]")
+                redact_next = False
+            elif isinstance(item, str) and re.match(r"^--?(?:token|secret|password|api[-_]?key|authorization|credential)(?:=|$)", item, re.I):
+                if "=" in item:
+                    result.append(item.split("=", 1)[0] + "=[REDACTED]")
+                else:
+                    result.append(item)
+                    redact_next = True
+            else:
+                result.append(_safe(item))
+        return result
     if isinstance(value, str):
         match = _ENV_REF.match(value.strip())
         if match:
@@ -41,6 +54,7 @@ def _safe(value: Any, key: str = "") -> Any:
         # Avoid leaking inline bearer tokens and common API-key shapes.
         value = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*", r"\1[REDACTED]", value)
         value = re.sub(r"\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,})\b", "[REDACTED]", value)
+        value = re.sub(r"(?i)([?&](?:token|key|secret|password|signature)=)[^&#\s]+", r"\1[REDACTED]", value)
     return value
 
 
@@ -109,7 +123,7 @@ class CapabilityManager:
                     env = spec.get("env", {})
                     self._upsert({
                         "name": str(name)[:160], "kind": "mcp_server", "source": str(config),
-                        "command": command, "args": _safe(args if isinstance(args, list) else []),
+                        "command": _safe(command), "args": _safe(args if isinstance(args, list) else []),
                         "env": _safe(env if isinstance(env, dict) else {}),
                         "status": "configured",
                         "metadata": _safe({"transport": spec.get("transport", "stdio"),
