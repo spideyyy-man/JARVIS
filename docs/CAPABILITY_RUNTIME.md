@@ -3,11 +3,11 @@
 ## Runtime safety boundary
 
 The runtime is deliberately separate from installation. An installed package remains
-`installed_disabled` and is never launched automatically. This milestone adds a
-fail-closed Linux runtime primitive; it does not yet connect package installation to
-the active JARVIS tool registry.
+`installed_disabled` and is never launched automatically. This milestone adds Linux
+bubblewrap and Windows AppContainer launch adapters, but does not connect package
+installation to the active JARVIS tool registry.
 
-- Linux only, requiring `bubblewrap` and usable unprivileged user namespaces.
+- The Linux adapter requires `bubblewrap` and usable unprivileged user namespaces.
 - All namespaces are isolated, including the network namespace. Network access is denied.
 - The package directory is mounted read-only; only an ephemeral `/tmp` is writable.
 - The host Python executable is used in isolated mode (`-I`) and only the approved
