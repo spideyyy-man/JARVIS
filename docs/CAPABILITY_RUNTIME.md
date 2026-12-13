@@ -31,8 +31,8 @@ profile SID with zero requested capabilities, so it has no network capability. T
 launcher grants that SID read/execute access only to the installed package and the
 Python runtime, plus modify access to a private directory inside the AppContainer
 profile. The installed package is not writable. A native Windows integration test
-checks the AppContainer token, loopback denial, package write denial and private-temp
-write access. A Windows Job Object is assigned while the process is suspended and
+checks the AppContainer token, loopback denial, package write denial, private-temp
+write access and termination of a spawned child process. A Windows Job Object is assigned while the process is suspended and
 enforces a process-tree kill-on-close rule, total CPU-time budget, active-process cap,
 job memory cap and CPU hard cap. Private-temp usage is monitored and the job is
 terminated if it crosses its configured threshold; this is a polling guard, not a
