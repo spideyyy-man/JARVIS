@@ -70,6 +70,7 @@ export interface CapabilityInstallRequest {
   id: string; name: string; package: string; version: string; source: string; reason: string;
   permissions: string[]; dependencies: string[]; risk: "low" | "medium" | "high";
   status: string; created: number; decided: number | null; decision_note: string;
+  integrity_sha256: string; install_path: string; install_log: string; installed_at: number | null;
 }
 export interface Approval {
   id: string; tool: string; args: Record<string, unknown>; preview: string; agent: string; task_id: string | null;
@@ -235,6 +236,7 @@ export const api = {
   approvals: (status: "pending" | "all") => req<Approval[]>("GET", `/api/approvals${q({ status })}`),
   capabilityRequests: () => req<CapabilityInstallRequest[]>("GET", "/api/capabilities/requests"),
   decideCapabilityRequest: (id: string, approve: boolean, note = "") => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/decide`, { approve, note }),
+  installCapabilityRequest: (id: string) => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/install`),
   capabilities: () => req<Record<string, unknown>[]>("GET", "/api/capabilities"),
   decide: (id: string, approve: boolean, scope: "once" | "task" = "once") => req<Approval>("POST", `/api/approvals/${enc(id)}/decide`, { approve, scope }),
   grants: () => req<Grant[]>("GET", "/api/grants"),
