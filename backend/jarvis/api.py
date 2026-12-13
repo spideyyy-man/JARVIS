@@ -46,6 +46,7 @@ class CapabilityInstallIn(BaseModel):
     permissions: list[str] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
     risk: str = "medium"
+    integrity_sha256: str
 
 
 class CapabilityDecisionIn(BaseModel):
@@ -485,6 +486,17 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(404, "Capability request not found")
         except ValueError as e:
             raise HTTPException(409, str(e))
+
+    @app.post("/api/capabilities/requests/{request_id}/install")
+    async def capability_install(request_id: str):
+        try:
+            return await asyncio.to_thread(j.capabilities_manager.install, request_id)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")
