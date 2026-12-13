@@ -10,6 +10,7 @@ import asyncio
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -35,9 +36,7 @@ HANDLE_FLAG_INHERIT = 0x00000001
 GENERIC_WRITE = 0x40000000
 OPEN_EXISTING = 3
 FILE_ATTRIBUTE_NORMAL = 0x00000080
-WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
-STILL_ACTIVE = 259
 ERROR_BROKEN_PIPE = 109
 ERROR_NO_DATA = 232
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
@@ -476,7 +475,8 @@ class WindowsAppContainerProcess:
         package = self.package_dir
         if package.is_symlink() or not package.resolve(strict=True).is_dir():
             raise WindowsIsolationError("Capability package path must be a real directory")
-        if not self.module or not all(part.isidentifier() for part in self.module.split(".")):
+        self.package_dir = package.resolve(strict=True)
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*", self.module):
             raise WindowsIsolationError("Invalid Python module entry point")
         if self.policy.network:
             raise WindowsIsolationError("Network capabilities are not supported")
@@ -505,7 +505,7 @@ class WindowsAppContainerProcess:
                 if not isinstance(item, dict):
                     raise MCPProtocolError("MCP tool definition must be an object")
                 name, description = item.get("name"), item.get("description", "")
-                if not isinstance(name, str) or not __import__("re").fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
+                if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
                     raise MCPProtocolError("MCP tool name is invalid")
                 if name in accepted or not isinstance(description, str) or len(description) > 2000:
                     raise MCPProtocolError("MCP tool metadata is invalid")
