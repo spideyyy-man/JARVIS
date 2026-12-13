@@ -100,7 +100,7 @@ for raw in sys.stdin:
             payload = json.loads(response["result"]["content"][0]["text"])
             assert payload["loopback_blocked"], "AppContainer unexpectedly reached host loopback"
             assert payload["package_read_only"], "AppContainer modified its installed package"
-            assert payload["private_temp_writable"], "AppContainer could not use its private temp directory"
+            assert payload["private_temp_writable"], f"AppContainer private temp failure: {payload}"
             assert not accepted_connections, "host listener accepted a connection from the AppContainer"
         finally:
             await runtime.stop()
