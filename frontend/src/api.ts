@@ -237,6 +237,7 @@ export const api = {
   capabilityRequests: () => req<CapabilityInstallRequest[]>("GET", "/api/capabilities/requests"),
   decideCapabilityRequest: (id: string, approve: boolean, note = "") => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/decide`, { approve, note }),
   installCapabilityRequest: (id: string) => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/install`),
+  uninstallCapabilityRequest: (id: string) => req<CapabilityInstallRequest>("POST", `/api/capabilities/requests/${enc(id)}/uninstall`, { confirm: true }),
   capabilities: () => req<Record<string, unknown>[]>("GET", "/api/capabilities"),
   decide: (id: string, approve: boolean, scope: "once" | "task" = "once") => req<Approval>("POST", `/api/approvals/${enc(id)}/decide`, { approve, scope }),
   grants: () => req<Grant[]>("GET", "/api/grants"),
