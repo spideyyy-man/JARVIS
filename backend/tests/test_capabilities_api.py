@@ -71,3 +71,58 @@ def test_capability_uninstall_api_requires_explicit_confirmation(client, jarvis)
     assert removed.status_code == 200
     assert removed.json()["status"] == "uninstalled"
     assert not install_dir.exists()
+
+
+def test_runtime_api_requires_installed_package_and_owner_action(client, jarvis, tmp_path):
+    h = client.auth_headers
+    pending = client.post("/api/capabilities/requests", json={
+        "name": "Runtime API", "package": "runtime-api", "version": "1.0.0",
+        "source": "https://pypi.org/simple", "integrity_sha256": "d" * 64,
+        "reason": "test", "permissions": [], "dependencies": [], "risk": "low",
+    }, headers=h).json()
+
+    assert client.get("/api/capabilities/runtimes", headers=h).status_code == 200
+    denied = client.post(
+        f"/api/capabilities/requests/{pending['id']}/runtime/start",
+        json={"module": "example.server"}, headers=h,
+    )
+    assert denied.status_code == 409
+
+    install_dir = Path(jarvis.settings.data_dir) / "capabilities" / pending["id"]
+    package_dir = install_dir / "site-packages"
+    package_dir.mkdir(parents=True)
+    jarvis.db.execute(
+        "UPDATE capability_requests SET status='installed', install_path=? WHERE id=?",
+        (str(install_dir), pending["id"]),
+    )
+
+    from types import SimpleNamespace
+
+    class FakeProcess:
+        def __init__(self, package_dir, module, policy):
+            self.package_dir = package_dir
+            self.module = module
+            self.process = SimpleNamespace(returncode=None)
+            self._windows_runtime = None
+
+        async def start(self):
+            return [{"name": "ping", "description": "probe", "inputSchema": {
+                "type": "object", "properties": {}, "required": [], "additionalProperties": False}}]
+
+        async def stop(self):
+            self.process.returncode = 0
+
+    jarvis.capability_runtime_manager.process_factory = FakeProcess
+    started = client.post(
+        f"/api/capabilities/requests/{pending['id']}/runtime/start",
+        json={"module": "example.server"}, headers=h,
+    )
+    assert started.status_code == 200
+    assert started.json()["status"] == "running"
+    assert started.json()["tools"][0]["name"] == "ping"
+
+    stopped = client.post(
+        f"/api/capabilities/requests/{pending['id']}/runtime/stop", headers=h,
+    )
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "stopped"
