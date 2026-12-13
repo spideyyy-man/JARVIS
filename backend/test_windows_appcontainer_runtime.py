@@ -122,6 +122,8 @@ for raw in sys.stdin:
                 assert kernel.WaitForSingleObject(child_handle, 3000) == 0, "Job Object left an MCP child process running"
             finally:
                 kernel.CloseHandle(child_handle)
+        else:
+            assert ctypes.get_last_error() == 87, "Could not verify child process termination"
 
     try:
         asyncio.run(exercise())
