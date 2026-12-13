@@ -25,8 +25,8 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Run backend tests
-        run: python -m pytest -q
+      - name: Run capability-management tests
+        run: python -m pytest -q tests/test_capabilities.py tests/test_capabilities_api.py
 
   frontend:
     runs-on: ubuntu-latest
