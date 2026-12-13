@@ -14,6 +14,7 @@ from jarvis.capability_runtime import (
 )
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap command is Linux-only")
 def test_sandbox_command_is_networkless_readonly_and_uses_isolated_python(tmp_path):
     package = tmp_path / "package"
     package.mkdir()
