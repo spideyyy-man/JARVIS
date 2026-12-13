@@ -46,8 +46,6 @@ def _resource_limits(policy: RuntimePolicy):
         resource.setrlimit(resource.RLIMIT_AS, (policy.memory_bytes, policy.memory_bytes))
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-        if hasattr(resource, "RLIMIT_NPROC"):
-            resource.setrlimit(resource.RLIMIT_NPROC, (policy.max_processes, policy.max_processes))
     return apply
 
 
@@ -223,7 +221,7 @@ class IsolatedMCPProcess:
         try:
             self.process = await asyncio.create_subprocess_exec(
                 *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE, cwd="/tmp",
+                stderr=asyncio.subprocess.DEVNULL, cwd="/tmp",
                 env={"PATH": "/usr/bin:/bin", "PYTHONNOUSERSITE": "1"},
                 preexec_fn=_resource_limits(self.policy), start_new_session=False,
             )
