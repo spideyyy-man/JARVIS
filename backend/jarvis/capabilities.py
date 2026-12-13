@@ -222,7 +222,8 @@ class CapabilityManager:
             download_cmd = [
                 sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
                 "--no-input", "download", "--no-deps", "--only-binary=:all:",
-                "--platform", "any", "--python-version", "3", "--implementation", "py", "--abi", "none",
+                "--platform", "any", "--python-version", f"{sys.version_info.major}.{sys.version_info.minor}",
+                "--implementation", "py", "--abi", "none",
                 "--index-url", "https://pypi.org/simple", "--dest", str(wheel_dir), requirement,
             ]
             downloaded = subprocess.run(download_cmd, cwd=str(temp_dir), env=safe_env,
