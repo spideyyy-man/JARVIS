@@ -5,34 +5,51 @@ import { api, ApiError } from "../api";
 import { ago, pretty } from "../util";
 
 export function CapabilityApprovalCard({ request, onDecided }: { request: CapabilityInstallRequest; onDecided: () => void }) {
+  const [current, setCurrent] = useState(request);
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [error, setError] = useState("");
-  const pending = request.status === "pending";
+  const pending = current.status === "pending";
+  const approved = current.status === "approved_for_install";
+  const installed = current.status === "installed";
+
   const decide = async (approve: boolean) => {
     setBusy(true); setError("");
     try {
-      await api.decideCapabilityRequest(request.id, approve, approve ? "User approved reviewed installation plan; execution remains a separate gated step." : "Rejected by user");
-      onDecided();
+      const updated = await api.decideCapabilityRequest(current.id, approve, approve ? "User approved reviewed installation plan." : "Rejected by user");
+      setCurrent(updated); onDecided();
     } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  const Icon = pending ? ShieldAlert : request.status === "rejected" ? ShieldX : ShieldCheck;
+  const install = async () => {
+    setInstalling(true); setError("");
+    try {
+      const updated = await api.installCapabilityRequest(current.id);
+      setCurrent(updated); onDecided();
+    } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
+    finally { setInstalling(false); }
+  };
+  const Icon = pending ? ShieldAlert : current.status === "rejected" || current.status === "failed" ? ShieldX : ShieldCheck;
   return <article className={`approval ${pending ? "is-pending" : "is-approved"}`} data-testid="capability-approval-card">
     <header className="approval-head"><Icon size={18} className="approval-icon" aria-hidden="true"/><div className="grow">
-      <div className="row wrap" style={{gap:6}}><span className="approval-title">New capability · {request.name}</span><span className="badge mono amber">{request.risk.toUpperCase()} RISK</span></div>
-      <div className="approval-sub dim">{request.package}@{request.version} · {ago(request.created)}</div>
+      <div className="row wrap" style={{gap:6}}><span className="approval-title">New capability · {current.name}</span><span className="badge mono amber">{current.risk.toUpperCase()} RISK</span></div>
+      <div className="approval-sub dim">{current.package}@{current.version} · {ago(current.created)}</div>
     </div></header>
-    <div className="note note-warning" role="note">Review the exact source, permissions and dependencies. Approval records authorization for this plan only; it does not execute an installer.</div>
-    <div className="label">Why it is needed</div><p>{request.reason}</p>
-    <div className="label">Source</div><pre className="code approval-preview">{request.source}</pre>
-    <div className="label">Requested permissions</div><pre className="code">{pretty(request.permissions)}</pre>
-    <div className="label">Dependencies</div><pre className="code">{pretty(request.dependencies)}</pre>
-    {request.decision_note && <p className="dim">{request.decision_note}</p>}
+    <div className="note note-warning" role="note">Only official PyPI wheels with an exact SHA-256 match are accepted. The wheel is unpacked into JARVIS-managed storage, not globally installed or launched.</div>
+    <div className="label">Why it is needed</div><p>{current.reason}</p>
+    <div className="label">Source</div><pre className="code approval-preview">{current.source}</pre>
+    <div className="label">Approved wheel SHA-256</div><pre className="code">{current.integrity_sha256}</pre>
+    <div className="label">Requested permissions</div><pre className="code">{pretty(current.permissions)}</pre>
+    {current.decision_note && <p className="dim">{current.decision_note}</p>}
     {error && <div className="error-text" role="alert">{error}</div>}
     {pending && <footer className="approval-actions">
       <button type="button" className="btn approve" disabled={busy} onClick={() => decide(true)}><Check size={15}/>{busy ? "Saving…" : "Approve plan"}</button>
       <button type="button" className="btn danger" disabled={busy} onClick={() => decide(false)}><X size={15}/>Reject</button>
     </footer>}
-    {!pending && <div className="approval-sub dim">Plan status: {request.status.replace(/_/g, " ")}</div>}
+    {approved && <footer className="approval-actions">
+      <button type="button" className="btn approve" disabled={installing} onClick={install}><Check size={15}/>{installing ? "Installing…" : "Install verified wheel"}</button>
+    </footer>}
+    {installed && <div className="note note-success">Installed into JARVIS-managed storage. Not globally installed or launched.<pre className="code">{current.install_path}</pre></div>}
+    {!pending && !approved && !installed && <div className="approval-sub dim">Plan status: {current.status.replace(/_/g, " ")}</div>}
   </article>;
 }
