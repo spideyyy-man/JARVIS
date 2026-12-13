@@ -145,3 +145,25 @@ def test_installer_rejects_hash_mismatch_without_persisting_files(jarvis, tmp_pa
     failed = manager.requests()[0]
     assert failed["status"] == "failed"
     assert not list((Path(jarvis.settings.data_dir) / "capabilities").glob(request["id"]))
+
+def test_installer_does_not_remove_preexisting_install_directory(jarvis):
+    from pathlib import Path
+
+    manager = jarvis.capabilities_manager
+    request = manager.request_install(
+        name="Tiny demo", package="tiny-demo", version="1.0.0",
+        source="https://pypi.org/simple", reason="test collision",
+        permissions=[], dependencies=[], risk="low", integrity_sha256="a" * 64,
+    )
+    manager.decide(request["id"], True)
+    existing = Path(jarvis.settings.data_dir) / "capabilities" / request["id"]
+    existing.mkdir(parents=True)
+    marker = existing / "keep.txt"
+    marker.write_text("preserve", encoding="utf-8")
+    try:
+        manager.install(request["id"])
+    except ValueError as exc:
+        assert "already exists" in str(exc)
+    else:
+        raise AssertionError("installer overwrote an existing install directory")
+    assert marker.read_text(encoding="utf-8") == "preserve"
