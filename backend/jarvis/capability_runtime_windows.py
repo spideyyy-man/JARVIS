@@ -143,25 +143,52 @@ class WindowsAppContainerProcess:
 
     def _bind_apis(self):
         k = self._kernel
+        k.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(SECURITY_ATTRIBUTES), wintypes.DWORD]
         k.CreatePipe.restype = wintypes.BOOL
+        k.SetHandleInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD]
         k.SetHandleInformation.restype = wintypes.BOOL
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(SECURITY_ATTRIBUTES), wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
         k.CreateFileW.restype = wintypes.HANDLE
+        k.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
         k.ReadFile.restype = wintypes.BOOL
+        k.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
         k.WriteFile.restype = wintypes.BOOL
+        k.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.LPVOID, wintypes.LPVOID, wintypes.BOOL, wintypes.DWORD, wintypes.LPVOID, wintypes.LPCWSTR, ctypes.POINTER(STARTUPINFOEXW), ctypes.POINTER(PROCESS_INFORMATION)]
         k.CreateProcessW.restype = wintypes.BOOL
+        k.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
         k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
         k.SetInformationJobObject.restype = wintypes.BOOL
+        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         k.AssignProcessToJobObject.restype = wintypes.BOOL
+        k.ResumeThread.argtypes = [wintypes.HANDLE]
         k.ResumeThread.restype = wintypes.DWORD
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         k.WaitForSingleObject.restype = wintypes.DWORD
+        k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
         k.TerminateJobObject.restype = wintypes.BOOL
+        k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k.TerminateProcess.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
         k.CloseHandle.restype = wintypes.BOOL
+        k.LocalFree.argtypes = [wintypes.HLOCAL]
+        k.LocalFree.restype = wintypes.HLOCAL
+        k.InitializeProcThreadAttributeList.argtypes = [wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t)]
         k.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+        k.UpdateProcThreadAttribute.argtypes = [wintypes.LPVOID, wintypes.DWORD, ctypes.c_size_t, wintypes.LPVOID, ctypes.c_size_t, wintypes.LPVOID, ctypes.POINTER(ctypes.c_size_t)]
         k.UpdateProcThreadAttribute.restype = wintypes.BOOL
+        k.DeleteProcThreadAttributeList.argtypes = [wintypes.LPVOID]
+        self._userenv.CreateAppContainerProfile.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID)]
         self._userenv.CreateAppContainerProfile.restype = ctypes.c_long
+        self._userenv.DeleteAppContainerProfile.argtypes = [wintypes.LPCWSTR]
         self._userenv.DeleteAppContainerProfile.restype = ctypes.c_long
+        self._userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID)]
+        self._userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
+        self._advapi.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
         self._advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+        self._advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
         self._advapi.OpenProcessToken.restype = wintypes.BOOL
+        self._advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
         self._advapi.GetTokenInformation.restype = wintypes.BOOL
 
     @staticmethod
@@ -335,7 +362,7 @@ class WindowsAppContainerProcess:
                 self._raise_last_error("ResumeThread")
         finally:
             self._kernel.DeleteProcThreadAttributeList(attr)
-            self._kernel.CloseHandle(sid)
+            self._kernel.LocalFree(sid)
             self._kernel.CloseHandle(stdin_child)
             self._kernel.CloseHandle(stdout_child)
             self._kernel.CloseHandle(stderr_child)
@@ -491,6 +518,7 @@ class WindowsAppContainerProcess:
         if self.job_handle:
             self._kernel.TerminateJobObject(self.job_handle, 1)
         if self.process_handle:
+            self._kernel.TerminateProcess(self.process_handle, 1)
             await asyncio.to_thread(self._kernel.WaitForSingleObject, self.process_handle, 3000)
         for handle_name in ("stdin_write", "stdout_read", "thread_handle", "process_handle", "job_handle"):
             handle = getattr(self, handle_name)
