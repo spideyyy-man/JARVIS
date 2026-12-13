@@ -46,7 +46,7 @@ jobs:
         run: npm run build
 
 
-  windows-fail-closed:
+  windows-appcontainer:
     runs-on: windows-latest
     defaults:
       run:
