@@ -41,8 +41,27 @@ The Windows adapter is still a security-sensitive first implementation and is no
 enabled by default. It requires native Windows CI to pass on every change and a
 manual review on the target Windows host before activation. It does not yet provide
 network allowlists, durable runtime inventory, UI enable/disable controls, or
-registration into the main tool executor. Do not remove the `installed_disabled`
-gate based on this primitive alone.
+registration into the main tool executor.
+
+## Owner-controlled runtime lifecycle
+
+The capability runtime manager exposes an authenticated inventory at
+`GET /api/capabilities/runtimes`. An owner can start an installed capability with
+`POST /api/capabilities/requests/{id}/runtime/start` and a JSON body containing an
+explicit dotted Python module entry point (for example, `{"module":"package.server"}`).
+The owner can stop it with `POST /api/capabilities/requests/{id}/runtime/stop`.
+The install directory and its `site-packages` child are revalidated before launch;
+the module name is restricted to Python identifiers. Runtime state and discovered
+tool metadata are persisted for health visibility, but a JARVIS restart marks any
+previously running runtime stopped and never relaunches it. JARVIS shutdown stops
+managed process trees.
+
+The UI exposes the module entry point and separate Start/Stop controls only after
+installation. A running runtime's discovered tools are displayed as inventory only:
+they are not registered with the main JARVIS tool executor and cannot be called by
+agents. Uninstall is blocked in the UI while the runtime is running; stop it first.
+This is an explicit lifecycle/health milestone, not tool-executor integration.
+Do not remove the `installed_disabled` gate based on this primitive alone.
 
 ## Operational notes
 
