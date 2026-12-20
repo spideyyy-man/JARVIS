@@ -432,6 +432,11 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(409, f"Task needs review before resuming: {recovery['state']}")
         if recovery["unfinished_batches"] or recovery["uncertain_approvals"] or recovery["pending_approvals"]:
             raise HTTPException(409, "The task has unresolved actions. Inspect them before resuming.")
+        tool_levels = {tool.name: tool.level for tool in j.tools.all()}
+        completed_tools = {entry.get("tool") for entry in (task.get("trace") or []) if entry.get("tool")}
+        mutating_tools = sorted(name for name in completed_tools if tool_levels.get(name) is not Level.READ)
+        if mutating_tools:
+            raise HTTPException(409, "This task already attempted action tools. Review their effects and continue manually: " + ", ".join(mutating_tools))
         conversation_id = task.get("conversation_id")
         if not conversation_id:
             raise HTTPException(409, "This task has no conversation to resume in")
