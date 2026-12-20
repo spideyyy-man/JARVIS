@@ -242,5 +242,3 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
                       level=Level.CONFIRM, timeout=60, preview=gate(lambda a: f"In the browser, click {where(a)}")))
     reg.register(Tool("browser_fill", "Fill a field on the active browser tab or a specified tab_id; submit=true presses Enter.", {"text": S, "field": S, "index": I, "submit": B, "tab_id": S}, browser_fill, required=["text"], level=Level.CONFIRM, timeout=60,
                       preview=gate(lambda a: f"In the browser, type into {where(a)}{' and submit' if a.get('submit') else ''}:\n{a['text'][:400]}")))
-
-[executed on device: HYATT-ADMIN (c0886e28-0a2e-46da-9444-f3f0a3ce68b1)]
