@@ -107,5 +107,3 @@ def test_closing_last_tab_creates_a_replacement():
         assert session.tabs()[0]["active"] is True
 
     asyncio.run(scenario())
-
-[executed on device: HYATT-ADMIN (c0886e28-0a2e-46da-9444-f3f0a3ce68b1)]
