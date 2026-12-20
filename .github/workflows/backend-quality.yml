@@ -1,4 +1,4 @@
-name: JARVIS Backend Quality Gates
+name: JARVIS Backend Quality Gates # validates current feature branch
 
 on:
   pull_request:
