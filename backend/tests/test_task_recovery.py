@@ -120,3 +120,24 @@ def test_resume_api_refuses_to_replay_action_tools(jarvis, ctx):
                                headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 409
     assert "write_file" in response.json()["detail"]
+
+
+def test_resume_api_checks_delegated_subtask_actions(jarvis, ctx):
+    from fastapi.testclient import TestClient
+    from jarvis.api import create_app
+
+    setup_task(jarvis, ctx)
+    jarvis.db.update("tasks", ctx.task_id, status="cancelled", trace=[])
+    jarvis.db.insert("tasks", {
+        "id": "child-task", "conversation_id": None, "parent_id": ctx.task_id,
+        "agent": "computer", "title": "Completed delegated action", "status": "done",
+        "plan": [], "result": "Done", "evaluation": {},
+        "trace": [{"step": 1, "tool": "write_file", "args": {"path": "child.txt"}}],
+        "created": time.time(), "updated": time.time(),
+    })
+    token = jarvis.settings.api_token()
+    with TestClient(create_app(jarvis)) as client:
+        response = client.post(f"/api/tasks/{ctx.task_id}/resume",
+                               headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 409
+    assert "write_file" in response.json()["detail"]
