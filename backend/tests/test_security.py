@@ -36,6 +36,23 @@ def test_path_guard_blocks_outside_roots_secrets_and_symlink_escape(jarvis, home
         g.resolve(str(home / ".jarvis" / "jarvis.db"), write=True)
 
 
+def test_path_guard_blocks_case_variants_of_protected_directories(jarvis, home):
+    # Windows resolves these names case-insensitively, so policy checks must too.
+    ssh = home / ".SSH"
+    ssh.mkdir()
+    key = ssh / "id_rsa"
+    key.write_text("private key")
+    with pytest.raises(SecurityError):
+        jarvis.guard.resolve(str(key))
+
+    git = home / ".GIT"
+    git.mkdir()
+    config = git / "config"
+    config.write_text("repository config")
+    with pytest.raises(SecurityError):
+        jarvis.guard.resolve(str(config), write=True)
+
+
 def test_blocked_folder_cannot_be_read_listed_searched_or_sized(jarvis, ctx, home):
     """JARVIS_BLOCKED_PATHS: a folder inside an allowed root that JARVIS must not touch at all."""
     from jarvis.security import PathGuard
