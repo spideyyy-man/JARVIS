@@ -72,6 +72,20 @@ def _voice_app(home, tmp_path, reply):
     return j
 
 
+class SlowStreamingLLM(StreamingLLM):
+    async def complete(self, system, messages, tools, on_text=None, meta=None):
+        await asyncio.sleep(0.1)
+        return await super().complete(system, messages, tools, on_text, meta)
+
+
+def _slow_voice_app(home, tmp_path, reply):
+    from jarvis.llm.base import LLMRouter
+
+    j = _voice_app(home, tmp_path, reply)
+    j.llm = LLMRouter([SlowStreamingLLM(reply), j.offline], backoff=0.01)
+    return j
+
+
 def test_server_speaks_the_reply_sentence_by_sentence_while_it_streams(home, tmp_path):
     j = _voice_app(home, tmp_path, "Paris is the capital of France. It is on the Seine. Anything else?")
     speaker = FakeSpeaker()
@@ -90,7 +104,7 @@ def test_server_speaks_the_reply_sentence_by_sentence_while_it_streams(home, tmp
 
 
 def test_voice_reply_is_cancelled_at_deadline_and_stale_audio_is_dropped(home, tmp_path):
-    j = _voice_app(home, tmp_path, "This answer must never arrive.")
+    j = _slow_voice_app(home, tmp_path, "This answer must never arrive.")
     speaker = FakeSpeaker()
     svc = VoiceService(j, speaker=speaker)
     svc.RESPONSE_TIMEOUT = 0.01
