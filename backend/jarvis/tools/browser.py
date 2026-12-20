@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import platform
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -141,7 +142,7 @@ class BrowserSession:
 
     def check_url(self, url: str) -> str:
         url = url.strip()
-        if url.lower().startswith("file:") or re.match(r"^[A-Za-z]:[\\/]", url):
+        if url.lower().startswith("file:") or re.match(r"^[A-Za-z]:[\\/]", url) or Path(url).is_absolute():
             from urllib.request import url2pathname
             raw = url2pathname(urlparse(url).path) if url.lower().startswith("file:") else url
             path = self.app.guard.resolve(raw)
