@@ -432,8 +432,20 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(409, f"Task needs review before resuming: {recovery['state']}")
         if recovery["unfinished_batches"] or recovery["uncertain_approvals"] or recovery["pending_approvals"]:
             raise HTTPException(409, "The task has unresolved actions. Inspect them before resuming.")
+        related_tasks = [task]
+        for parent in related_tasks:
+            related_tasks.extend(j.db.query("SELECT * FROM tasks WHERE parent_id=?", (parent["id"],)))
+        for child in related_tasks[1:]:
+            child_recovery = j.agents.recovery_status(child)
+            if child_recovery["state"] in ("active", "outcome_unknown", "running_unconfirmed", "waiting_approval"):
+                raise HTTPException(409, f"A delegated subtask needs review before resuming: {child_recovery['state']}")
         tool_levels = {tool.name: tool.level for tool in j.tools.all()}
-        completed_tools = {entry.get("tool") for entry in (task.get("trace") or []) if entry.get("tool")}
+        completed_tools = {
+            entry.get("tool")
+            for related in related_tasks
+            for entry in (related.get("trace") or [])
+            if entry.get("tool")
+        }
         mutating_tools = sorted(name for name in completed_tools if tool_levels.get(name) is not Level.READ)
         if mutating_tools:
             raise HTTPException(409, "This task already attempted action tools. Review their effects and continue manually: " + ", ".join(mutating_tools))
