@@ -117,7 +117,7 @@ def test_voice_reply_is_cancelled_at_deadline_and_stale_audio_is_dropped(home, t
 
 
 def test_browser_voice_gets_timeout_notice_when_server_has_no_matching_voice(home, tmp_path):
-    j = _voice_app(home, tmp_path, "This answer must never arrive.")
+    j = _slow_voice_app(home, tmp_path, "This answer must never arrive.")
     speaker = FakeSpeaker(langs=("en",))
     svc = VoiceService(j, speaker=speaker)
     svc.RESPONSE_TIMEOUT = 0.01
