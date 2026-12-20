@@ -47,7 +47,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install backend and test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,ci]"
       - name: Compile backend and tests
         run: python -m compileall -q jarvis tests
       - name: Run complete backend test suite
