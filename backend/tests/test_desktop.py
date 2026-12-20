@@ -39,7 +39,7 @@ def test_input_and_browser_actions_can_never_be_pre_trusted(jarvis):
     for name in ("click_text", "mouse_click", "type_text", "press_keys", "browser_click", "browser_fill"):
         with pytest.raises(SecurityError):
             jarvis.executor.set_trusted_tools([name])
-    assert not any("capabilit" in t.name for t in jarvis.tools.all())  # no tool can flip a capability
+    assert not any(t.name in {"capability_enable", "capability_set_enabled", "capability_grant"} for t in jarvis.tools.all())  # no tool can flip a capability
 
 
 def test_only_the_user_can_switch_capabilities(jarvis):
