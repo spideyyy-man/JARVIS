@@ -189,7 +189,8 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
 
     async def browser_switch_tab(ctx: ToolContext, tab_id: str) -> dict:
         require(ctx, "browser_control")
-        await app.browser.ensure(tab_id)
+        page = await app.browser.ensure(tab_id)
+        await page.bring_to_front()
         return await app.browser.snapshot()
 
     async def _locate(target: str, index: int | None, tab_id: str = ""):
