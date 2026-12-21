@@ -1,0 +1,102 @@
+name: JARVIS Release Bundle
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/windows/**"
+      - ".github/workflows/release-bundle.yml"
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build Windows-ready source bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build backend wheel
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade build
+          python -m build --wheel
+
+      - name: Assemble deployment bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          git archive HEAD | tar -x -C staging
+          rm -rf staging/frontend/dist
+          mkdir -p staging/frontend
+          cp -a frontend/dist staging/frontend/dist
+          mkdir -p staging/release/backend
+          cp backend/dist/*.whl staging/release/backend/
+          printf '%s\n' "${GITHUB_SHA}" > staging/BUILD_COMMIT
+          printf '%s\n' "${GITHUB_REF_NAME}" > staging/BUILD_REF
+          (cd staging && zip -qr ../jarvis-windows-bundle.zip .)
+
+      - name: Upload deployment bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-bundle-${{ github.sha }}
+          path: |
+            jarvis-windows-bundle.zip
+            backend/dist/*.whl
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish versioned GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: jarvis-windows-bundle-${{ github.sha }}
+          path: release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "JARVIS ${GITHUB_REF_NAME}" \
+            --generate-notes
