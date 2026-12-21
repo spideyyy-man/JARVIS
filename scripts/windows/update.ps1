@@ -170,6 +170,15 @@ try {
         $source = Join-Path $Current $name
         if (Test-Path $source) { Copy-Item $source (Join-Path $InstallRoot $name) -Force }
     }
+    $startupVbs = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\JARVIS.vbs"
+    if (Test-Path $startupVbs) {
+        $startupScript = @(
+            'Set sh = CreateObject("WScript.Shell")',
+            ('sh.CurrentDirectory = "' + $InstallRoot + '"'),
+            ('sh.Run """' + (Join-Path $InstallRoot "Start-JARVIS-Local.bat") + '""", 0, False')
+        ) -join "`r`n"
+        Set-Content -LiteralPath $startupVbs -Value $startupScript -Encoding ASCII
+    }
 
     Step "Restart and verify HTTP health"
     $null = Start-Jarvis
