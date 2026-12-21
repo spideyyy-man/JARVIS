@@ -95,6 +95,7 @@ $work = Join-Path $Staging ([guid]::NewGuid().ToString("N"))
 $payload = Join-Path $work "payload"
 $legacy = $null
 $venvBackup = $null
+$deploymentStarted = $false
 New-Item -ItemType Directory -Force -Path $payload | Out-Null
 try {
     Step "Download and verify release"
@@ -142,6 +143,7 @@ try {
             (Join-Path $InstallRoot "backend\.venv"),$Current)
         Copy-Tree $InstallRoot $legacy (@("/XD") + $excluded + @("/XF",".env","jarvis-windows-bundle.zip"))
     }
+    $deploymentStarted = $true
     Stop-Jarvis
     $oldVenv = Join-Path $InstallRoot "backend\.venv"
     if (-not (Test-Path (Join-Path $Runtime "Scripts\python.exe")) -and (Test-Path (Join-Path $oldVenv "Scripts\python.exe"))) {
@@ -178,9 +180,16 @@ try {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
     Write-Host ("UPDATE FAILED: " + $_.Exception.Message) -ForegroundColor Red
-    Write-Host "Attempting automatic rollback..." -ForegroundColor Yellow
-    try {
+    if (-not $deploymentStarted) {
+        Write-Host "No deployment changes were made; the existing JARVIS process was left untouched." -ForegroundColor Yellow
+    } else {
+      Write-Host "Attempting automatic rollback..." -ForegroundColor Yellow
+      try {
         Stop-Jarvis
+        $oldVenv = Join-Path $InstallRoot "backend\.venv"
+        if (-not (Test-Path (Join-Path $Runtime "Scripts\python.exe")) -and (Test-Path (Join-Path $oldVenv "Scripts\python.exe"))) {
+            Move-Item $oldVenv $Runtime
+        }
         if ($legacy -and (Test-Path $legacy)) {
             if (Test-Path $Current) { Remove-Item $Current -Force }
             New-Item -ItemType Junction -Path $Current -Target $legacy | Out-Null
@@ -189,7 +198,8 @@ try {
             if (Wait-Healthy 60) { Write-Host "Rollback successful; previous JARVIS is healthy." -ForegroundColor Green }
             else { Write-Host "Previous code restored, but health check did not pass." -ForegroundColor Red }
         } else { Write-Host "No rollback snapshot found. Existing files were not intentionally deleted." -ForegroundColor Red }
-    } catch { Write-Host ("ROLLBACK FAILED: " + $_.Exception.Message) -ForegroundColor Red }
+      } catch { Write-Host ("ROLLBACK FAILED: " + $_.Exception.Message) -ForegroundColor Red }
+    }
     throw
 } finally {
     if (Test-Path $work) { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
