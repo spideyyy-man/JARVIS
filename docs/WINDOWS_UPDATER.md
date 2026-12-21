@@ -17,6 +17,7 @@ The updater verifies the SHA-256 checksum, validates archive paths before extrac
 - `current\` is a junction to the active immutable code snapshot under `releases\<commit>`.
 - `runtime\venv\` is the persistent Python environment.
 - `.env` stays at the installation root.
+- Existing Windows autostart is redirected to the stable root launcher, not a version-specific Python path.
 - JARVIS user data, database, permissions, and models remain under `%USERPROFILE%\.jarvis` (or the configured `JARVIS_DATA_DIR`).
 
 The updater migrates an existing flat installation into this layout on its first successful update. It keeps prior code snapshots and a pre-update Python environment backup.
