@@ -1,6 +1,7 @@
 @echo off
 setlocal
 set "JARVIS_ROOT=%~dp0"
+cd /d "%JARVIS_ROOT%"
 if exist "%JARVIS_ROOT%current\backend\jarvis\__init__.py" (
   set "PYTHONPATH=%JARVIS_ROOT%current\backend"
 ) else (
