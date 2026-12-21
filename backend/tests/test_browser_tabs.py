@@ -143,11 +143,12 @@ def test_browser_close_is_capability_gated_and_requires_approval():
 
 
 
-def test_switch_tab_brings_selected_page_to_foreground():
+def test_switch_tab_brings_selected_page_to_foreground(tmp_path):
     class SwitchApp:
         def __init__(self):
             self.enabled = True
             self.browser = None
+            self.settings = SimpleNamespace(data_dir=tmp_path)
 
         def capabilities(self):
             return {"browser_control": self.enabled}
