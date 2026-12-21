@@ -131,5 +131,5 @@ def test_browser_close_is_capability_gated_and_requires_approval():
     app.enabled = False
     with pytest.raises(SecurityError, match="browser control"):
         tool.preview({"tab_id": "tab-1"})
-    with pytest.raises(SecurityError, match="browser_control"):
+    with pytest.raises(SecurityError, match="browser control"):
         asyncio.run(tool.handler(ToolContext(app), tab_id="tab-1"))
