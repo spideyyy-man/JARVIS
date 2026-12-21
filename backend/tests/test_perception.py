@@ -71,8 +71,11 @@ def test_reset_clears_observation_state():
 def test_sampler_does_not_capture_when_screen_access_is_disabled():
     enabled = False
     captures = []
+    engine = PerceptionEngine()
+    # Simulate a prior on-demand screen_read that happened before the sampler's first tick.
+    engine.observe(Image.new("RGB", (32, 18), "black"), "Private window")
     sampler = PerceptionSampler(
-        PerceptionEngine(),
+        engine,
         capture=lambda: captures.append(True) or Image.new("RGB", (32, 18), "black"),
         active_window=lambda: "Desktop",
         enabled=lambda: enabled,
