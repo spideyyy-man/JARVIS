@@ -161,8 +161,9 @@ class PerceptionSampler:
     async def sample_once(self) -> PerceptionResult | None:
         """Take one observation only when the explicit screen permission is enabled."""
         if not self.enabled():
-            if self._was_enabled:
-                self.engine.reset()
+            # Also clear any baseline created by an on-demand screen_read before the
+            # sampler's first tick; permission-off must never retain a screen signature.
+            self.engine.reset()
             self._was_enabled = False
             self._last_error = ""
             return None
