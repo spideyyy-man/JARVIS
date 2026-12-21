@@ -29,6 +29,7 @@ from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
 from .voice import build_voice
 from .workspace import WorkspaceWatcher
+from .perception import PerceptionEngine, PerceptionSampler
 
 AFFIRM_ALL = re.compile(r"^\s*(hey\s+)?(jarvis[,\s]+)?(approve all|yes to all|approve (them|these|everything)( all)?|approve for (this|the) (whole )?task|always allow( this)?( for (this|the) task)?)[\s.!]*$", re.I)
 MAX_CONTINUATIONS = 20
@@ -72,6 +73,13 @@ class Jarvis:
         self.http_transport = None  # injectable for tests
         self.mail_factory = None  # injectable for tests: (kind, config) -> IMAP/SMTP connection
         self.capture_screen = desktop.capture_screen  # injectable for tests
+        self.perception = PerceptionEngine()
+        self.perception_sampler = PerceptionSampler(
+            self.perception,
+            capture=self.capture_screen,
+            active_window=lambda: desktop.active_window(None).get("title", ""),
+            enabled=lambda: self.capabilities().get("screen_access", False),
+        )
         self.browser = browser.BrowserSession(self)
         self.connector = ConnectorHub()  # the JARVIS Connector extension in the owner's own browser
         self._popup_fills: dict[str, float] = {}  # tab_fill approvals started by the extension popup's button -> when
@@ -161,6 +169,7 @@ class Jarvis:
         self.monitor.start()
         self.proactive.start()
         self.automation.start()
+        self.perception_sampler.start()
         self._warm_task = asyncio.create_task(self._keep_model_warm(), name="jarvis-model-warm")
         if self.settings.listen_on_start:
             self.voice.start(asyncio.get_running_loop())
@@ -229,6 +238,7 @@ class Jarvis:
                 task.cancel()
         await asyncio.to_thread(self.voice.stop)
         self.workspace.stop()
+        await self.perception_sampler.stop()
         primary = self.llm.primary
         if getattr(primary, "keep_alive", "") and hasattr(primary, "unload"):
             await primary.unload()  # give the model's memory back when JARVIS quits
