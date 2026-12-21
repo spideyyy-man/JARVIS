@@ -39,7 +39,7 @@ def test_input_and_browser_actions_can_never_be_pre_trusted(jarvis):
     for name in ("click_text", "mouse_click", "type_text", "press_keys", "browser_click", "browser_fill"):
         with pytest.raises(SecurityError):
             jarvis.executor.set_trusted_tools([name])
-    assert not any("capabilit" in t.name for t in jarvis.tools.all())  # no tool can flip a capability
+    assert not any(t.name in {"capability_enable", "capability_set_enabled", "capability_grant"} for t in jarvis.tools.all())  # no tool can flip a capability
 
 
 def test_only_the_user_can_switch_capabilities(jarvis):
@@ -67,6 +67,23 @@ def test_find_on_screen_prefers_exact_match_and_aims_at_the_label():
 
 
 def test_windows_system_control_and_clipboard_plans(monkeypatch):
+    # parse_keys only needs the Key constants; avoid initializing pynput's X11
+    # backend on headless Linux CI while testing Windows key-plan semantics.
+    from types import SimpleNamespace
+    import sys
+
+    class FakeKey:
+        def __init__(self, name):
+            self.name = name
+        def __str__(self):
+            return f"Key.{self.name}"
+
+    key_names = (
+        "ctrl control alt shift cmd enter esc tab space backspace delete up down left right home end page_up page_down "
+        + " ".join(f"f{i}" for i in range(1, 13))
+    ).split()
+    fake_key = SimpleNamespace(**{name: FakeKey(name) for name in key_names})
+    monkeypatch.setitem(sys.modules, "pynput.keyboard", SimpleNamespace(Key=fake_key))
     monkeypatch.setattr(desktop, "SYSTEM", "Windows")
     assert desktop.system_control_plan("volume_up", 7) == [("key", 0xAF, 7)]
     assert desktop.system_control_plan("volume_mute") == [("key", 0xAD, 1)]

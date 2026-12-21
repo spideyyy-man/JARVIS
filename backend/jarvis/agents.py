@@ -90,12 +90,12 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are JARVIS's computer agent. Explore and search the user's files; for natural-language file requests translate the "
               "description into search_files filters. Before any change, show what will change (e.g. organize_folder_plan before organize_folder). "
               "To operate an application: screen_read to see it, click_text to press what is labelled, type_text / press_keys to enter input, then "
-              "screen_read again to confirm the result - one step at a time. For websites prefer browser_open / browser_click / browser_fill. "
+              "screen_read again to confirm the result - one step at a time. For websites prefer browser_open / browser_read / browser_tabs / browser_switch_tab / browser_click / browser_fill; use new_tab=true to open a separate tab and pass tab_id when targeting a non-active tab. "
               "A setting or change no tool covers: web_search how to do it on Windows if you do not know, then run_script.",
               ["list_dir", "read_file", "file_info", "search_files", "recent_files", "organize_folder_plan", "organize_folder", "write_file", "create_directory",
                "move_path", "copy_path", "delete_path", "list_trash", "restore_from_trash", "open_application", "list_installed_apps", "dev_environment", "disk_usage",
                "clipboard_read", "clipboard_write", "active_window", "list_windows", "focus_window", "system_control", "screen_read", "click_text", "mouse_click", "type_text", "press_keys", "wait_for_text", "mouse_scroll",
-               "browser_open", "browser_read", "browser_click", "browser_fill", "browser_close", "windows_setting", "run_script", "web_search", "shared_memory_search", "shared_memory_propose"]),
+               "browser_open", "browser_read", "browser_tabs", "browser_switch_tab", "browser_click", "browser_fill", "browser_close", "windows_setting", "run_script", "web_search", "shared_memory_search", "shared_memory_propose"]),
     AgentSpec("knowledge", "Knowledge Agent", "Indexes documents and answers from them with citations; searches notes and past conversations",
               "You are JARVIS's knowledge agent. Answer from the user's indexed material using kb_search, citing passages as [n] with a "
               "source list. If retrieval returns nothing relevant, say so instead of answering from general knowledge.",
