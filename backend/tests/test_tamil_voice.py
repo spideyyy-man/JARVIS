@@ -128,6 +128,7 @@ def test_numbers_become_tamil_words_for_the_tamil_voice():
 
 
 def test_tamil_voice_is_used_when_installed_and_says_english_words_with_the_english_voice(tmp_path):
+    pytest.importorskip("onnxruntime")
     folder = tmp_path / "tts" / "mms-tam"
     folder.mkdir(parents=True)
     (folder / "model.onnx").write_bytes(b"x")
@@ -599,6 +600,7 @@ def _chirp(seconds=0.7, f0=300.0, f1=900.0, level=0.3):
 
 
 def test_personal_wake_model_trains_and_tells_its_word_from_other_sound(tmp_path):
+    pytest.importorskip("openwakeword")
     from jarvis.wake_personal import Featurizer, PersonalWake
 
     pw = PersonalWake(tmp_path / "wake-personal")

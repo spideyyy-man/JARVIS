@@ -101,6 +101,11 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
         ) : null}
       </div>
       {!connected && <span className="badge red" data-testid="ws-offline"><WifiOff size={12} /> reconnecting</span>}
+      {status?.perception?.screen_access && (
+        <span className="badge amber" data-testid="perception-active" title="Read-only screen change sampling is active. JARVIS retains only a tiny grayscale signature, not screenshots.">
+          <MonitorCog size={12} /> screen observation
+        </span>
+      )}
       {llm?.degraded ? (
         <span className="badge amber" data-testid="offline-badge" title="No language-model key is configured. JARVIS is answering with its built-in rule-based engine, which understands a limited set of requests.">
           <CloudOff size={12} /> offline engine

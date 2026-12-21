@@ -16,10 +16,10 @@ ENV = Env(Path("/home/u"), lambda: "/proj", lambda: [])
 
 def test_named_browser_uses_the_last_used_profile(monkeypatch, tmp_path):
     local = tmp_path / "local"
-    (local / "Google" / "Chrome" / "Application").mkdir(parents=True)
-    (local / "Google" / "Chrome" / "Application" / "chrome.exe").write_text("")
-    (local / "Google" / "Chrome" / "User Data").mkdir(parents=True)
-    (local / "Google" / "Chrome" / "User Data" / "Local State").write_text(json.dumps(
+    (local / r"Google\Chrome\Application").mkdir(parents=True)
+    (local / r"Google\Chrome\Application" / "chrome.exe").write_text("")
+    (local / r"Google\Chrome\User Data").mkdir(parents=True)
+    (local / r"Google\Chrome\User Data" / "Local State").write_text(json.dumps(
         {"profile": {"last_used": "Profile 3", "info_cache": {"Profile 3": {"name": "haaroon"}}}}))
     monkeypatch.setattr(system.platform, "system", lambda: "Windows")
     monkeypatch.setenv("LOCALAPPDATA", str(local))

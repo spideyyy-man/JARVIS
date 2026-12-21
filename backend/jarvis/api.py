@@ -163,6 +163,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     token = j.settings.api_token()
     allowed_hosts = {"localhost", "127.0.0.1", "[::1]", "testserver", j.settings.host}
     background: set[asyncio.Task] = set()
+    resuming_tasks: set[str] = set()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -214,6 +215,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "running_agents": list(j.agents.active.values()),
                 "pending_approvals": j.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
                 "voice": {"stt": j.settings.stt_provider, "tts": j.settings.tts_provider, "wake_word": j.settings.wake_word, **j.db.get_setting("voice", {})},
+                "perception": j.perception_sampler.status(),
                 "model_warm": j.model_warm, "version": "0.1.0", "time": time.time()}
 
     @app.get("/api/status")
@@ -415,6 +417,70 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         return {**t, "recovery": j.agents.recovery_status(t),
                 "messages": j.db.query("SELECT * FROM agent_messages WHERE task_id=? OR task_id IN (SELECT id FROM tasks WHERE parent_id=?) ORDER BY created", (tid, tid)),
                 "subtasks": j.db.query("SELECT * FROM tasks WHERE parent_id=? ORDER BY created", (tid,))}
+
+    @app.post("/api/tasks/{tid}/resume")
+    async def resume_task(tid: str):
+        """Resume only a reviewed, safely recoverable task; never replay uncertain side effects."""
+        task = j.db.one("SELECT * FROM tasks WHERE id=?", (tid,))
+        if not task:
+            raise HTTPException(404, "No such task")
+        if task.get("status") not in ("cancelled", "incomplete", "failed"):
+            raise HTTPException(409, f"Task status '{task.get('status')}' is not resumable")
+        if tid in j.agents.active or tid in resuming_tasks:
+            raise HTTPException(409, "This task is already running or being resumed")
+        recovery = j.agents.recovery_status(task)
+        if recovery["state"] != "review_required":
+            raise HTTPException(409, f"Task needs review before resuming: {recovery['state']}")
+        if recovery["unfinished_batches"] or recovery["uncertain_approvals"] or recovery["pending_approvals"]:
+            raise HTTPException(409, "The task has unresolved actions. Inspect them before resuming.")
+        related_tasks = [task]
+        for parent in related_tasks:
+            related_tasks.extend(j.db.query("SELECT * FROM tasks WHERE parent_id=?", (parent["id"],)))
+        for child in related_tasks[1:]:
+            child_recovery = j.agents.recovery_status(child)
+            if child_recovery["state"] in ("active", "outcome_unknown", "running_unconfirmed", "waiting_approval"):
+                raise HTTPException(409, f"A delegated subtask needs review before resuming: {child_recovery['state']}")
+        tool_levels = {tool.name: tool.level for tool in j.tools.all()}
+        completed_tools = {
+            entry.get("tool")
+            for related in related_tasks
+            for entry in (related.get("trace") or [])
+            if entry.get("tool")
+        }
+        mutating_tools = sorted(name for name in completed_tools if tool_levels.get(name) is not Level.READ)
+        if mutating_tools:
+            raise HTTPException(409, "This task already attempted action tools. Review their effects and continue manually: " + ", ".join(mutating_tools))
+        conversation_id = task.get("conversation_id")
+        if not conversation_id:
+            raise HTTPException(409, "This task has no conversation to resume in")
+        if task.get("agent") != j.root_agent():
+            raise HTTPException(409, "The active agent mode differs from the original task; resume it in its original mode")
+        original = j.db.one(
+            "SELECT content FROM messages WHERE conversation_id=? AND role='user' AND created<=? ORDER BY created DESC LIMIT 1",
+            (conversation_id, task["created"]),
+        )
+        if not original:
+            raise HTTPException(409, "The original user request could not be recovered")
+        resuming_tasks.add(tid)
+
+        async def continue_task():
+            try:
+                await j.chat(
+                    "Continue the interrupted task from its recorded state. Original request: "
+                    + str(original["content"])[:4000]
+                    + "\nDo not repeat completed actions. If any action outcome is uncertain, stop and ask the user to inspect it.",
+                    conversation_id,
+                    actor="continuation",
+                    source="event",
+                    resume_task_id=tid,
+                )
+            finally:
+                resuming_tasks.discard(tid)
+
+        job = asyncio.create_task(continue_task())
+        background.add(job)
+        job.add_done_callback(lambda t: (background.discard(t), t.cancelled() or t.exception()))
+        return {"resumed": True, "streaming": True, "task_id": tid, "conversation_id": conversation_id}
 
     @app.get("/api/agent-messages")
     async def agent_messages(limit: int = 60):

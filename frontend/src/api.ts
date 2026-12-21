@@ -13,7 +13,15 @@ export interface RunningAgent { task_id: string; agent: string; title: string; s
 export interface ActiveTask { conversation_id: string; title: string; started: number }
 export interface VoiceSettings { wake_word: string; continuous: boolean; voice_name: string; rate: number; speak_replies: boolean; pitch?: number; wake_on_start?: boolean; language?: string; engine?: "local" | "browser" }
 export interface LocalVoice { enabled: boolean; running: boolean; unavailable: string; state?: string; error?: string; speech_model_ready?: boolean; wake_phrase?: string }
+export interface PerceptionStatus {
+  running: boolean;
+  screen_access: boolean;
+  interval_seconds: number;
+  last_error: string;
+  engine: { sequence: number; change_count: number; mode: string; threshold: number; retained_image_data: string };
+}
 export interface Status {
+  perception?: PerceptionStatus;
   state: AssistantState;
   active_task: ActiveTask | null;
   llm: LlmInfo;
@@ -57,7 +65,8 @@ export interface Task {
   plan: PlanStep[]; result?: string; evaluation: Evaluation; created: number; updated?: number;
 }
 export interface AgentMessage { id: string; task_id: string; sender: string; recipient: string; type: string; content: string; data: Record<string, unknown>; created: number }
-export interface TaskDetail extends Task { messages: AgentMessage[]; subtasks: Task[] }
+export interface RecoveryStatus { state: string; unfinished_batches: string[]; pending_approvals: string[]; uncertain_approvals: string[]; automatic_replay: boolean }
+export interface TaskDetail extends Task { recovery: RecoveryStatus; messages: AgentMessage[]; subtasks: Task[] }
 export interface Conversation extends Omit<ConversationSummary, "messages"> { messages: Message[]; tasks: Task[] }
 export interface SearchHit { id: string; conversation_id: string; role: string; created: number; title: string; snippet: string }
 export interface AgentInfo {
@@ -223,6 +232,7 @@ export const api = {
   agents: () => req<AgentInfo[]>("GET", "/api/agents"),
   tasks: () => req<Task[]>("GET", "/api/tasks"),
   task: (id: string) => req<TaskDetail>("GET", `/api/tasks/${enc(id)}`),
+  resumeTask: (id: string) => req<{ resumed: boolean; streaming: boolean; task_id: string; conversation_id: string }>("POST", `/api/tasks/${enc(id)}/resume`),
   agentMessages: () => req<AgentMessage[]>("GET", "/api/agent-messages"),
   systemStats: () => req<SystemStats>("GET", "/api/system/stats"),
   systemHistory: () => req<{ points: MetricPoint[]; summary: HistorySummary }>("GET", "/api/system/history"),
