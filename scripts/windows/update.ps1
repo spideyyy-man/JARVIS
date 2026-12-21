@@ -86,7 +86,7 @@ if ($healthy) {
     if (-not (Test-Path $tokenFile)) { throw "Cannot verify current JARVIS activity; API token not found." }
     $token = (Get-Content $tokenFile -Raw).Trim()
     $status = Invoke-RestMethod "http://127.0.0.1:8765/api/status" -Headers @{ Authorization="Bearer $token" } -TimeoutSec 8
-    if ($status.state -ne "idle" -or $status.active_task -or @($status.pending_approvals).Count -gt 0) {
+    if ($status.state -ne "idle" -or $status.active_task -or [int]$status.pending_approvals -gt 0) {
         throw "JARVIS is busy or has pending approvals. Finish the work before updating."
     }
 }
