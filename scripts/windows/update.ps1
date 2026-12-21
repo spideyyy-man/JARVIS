@@ -30,8 +30,17 @@ function Jarvis-Pid {
     return $null
 }
 function Stop-Jarvis {
-    $id = Jarvis-Pid
-    if ($id) { Stop-Process -Id $id -Force; Start-Sleep -Seconds 2 }
+    $matches = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "jarvis\.desktop_app" })
+    foreach ($process in $matches) {
+        Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
+    }
+    $until = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $until -and (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Seconds 1
+    }
+    if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
+        throw "JARVIS did not release port 8765; refusing to continue."
+    }
 }
 function Start-Jarvis {
     $pythonw = Join-Path $Runtime "Scripts\pythonw.exe"
@@ -133,6 +142,7 @@ try {
             (Join-Path $InstallRoot "backend\.venv"),$Current)
         Copy-Tree $InstallRoot $legacy (@("/XD") + $excluded + @("/XF",".env","jarvis-windows-bundle.zip"))
     }
+    Stop-Jarvis
     $oldVenv = Join-Path $InstallRoot "backend\.venv"
     if (-not (Test-Path (Join-Path $Runtime "Scripts\python.exe")) -and (Test-Path (Join-Path $oldVenv "Scripts\python.exe"))) {
         Move-Item $oldVenv $Runtime
@@ -143,8 +153,7 @@ try {
 
     Move-Item $payload $newPath
 
-    Step "Stop idle JARVIS and update its Python package"
-    Stop-Jarvis
+    Step "Update the preserved Python runtime"
     $python = Join-Path $Runtime "Scripts\python.exe"
     $newWheel = Get-ChildItem (Join-Path $newPath "release\backend") -Filter "*.whl" -File | Select-Object -First 1 -ExpandProperty FullName
     & $python -m pip install --upgrade $newWheel
