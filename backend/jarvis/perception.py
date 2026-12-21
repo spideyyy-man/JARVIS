@@ -150,7 +150,13 @@ class PerceptionSampler:
         self._last_error = ""
 
     def _capture_pair(self):
-        return self.capture(), self.active_window()
+        image = self.capture()
+        try:
+            window = self.active_window()
+        except Exception:
+            # A platform may support screen capture but not foreground-window lookup.
+            window = ""
+        return image, window
 
     async def sample_once(self) -> PerceptionResult | None:
         """Take one observation only when the explicit screen permission is enabled."""
