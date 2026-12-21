@@ -227,6 +227,7 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
         return await app.browser.snapshot()
 
     async def browser_close(ctx: ToolContext, tab_id: str = "") -> dict:
+        require(ctx, "browser_control")
         if tab_id:
             await app.browser.close_tab(tab_id)
             return {"closed_tab": tab_id, "tabs": app.browser.tabs()}
