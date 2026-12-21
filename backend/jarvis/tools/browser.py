@@ -239,7 +239,9 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
     reg.register(Tool("browser_read", "Read the active browser tab, or specify tab_id to read another tab.", {"tab_id": S}, browser_read, timeout=30))
     reg.register(Tool("browser_tabs", "List open JARVIS browser tabs and identify the active tab.", {}, browser_tabs, timeout=20))
     reg.register(Tool("browser_switch_tab", "Switch JARVIS browser control to a specific tab_id.", {"tab_id": S}, browser_switch_tab, required=["tab_id"], timeout=20))
-    reg.register(Tool("browser_close", "Close a specific browser tab by tab_id, or close the entire JARVIS browser when omitted.", {"tab_id": S}, browser_close, timeout=20))
+    reg.register(Tool("browser_close", "Close a specific browser tab by tab_id, or close the entire JARVIS browser when omitted.", {"tab_id": S}, browser_close,
+                      level=Level.CONFIRM, timeout=20,
+                      preview=gate(lambda a: f"Close browser tab {a['tab_id']}" if a.get("tab_id") else "Close the entire JARVIS browser session")))
     reg.register(Tool("browser_click", "Click an element on the active browser tab, or a specified tab_id; uses its latest browser_read index.", {"target": S, "index": I, "tab_id": S}, browser_click,
                       level=Level.CONFIRM, timeout=60, preview=gate(lambda a: f"In the browser, click {where(a)}")))
     reg.register(Tool("browser_fill", "Fill a field on the active browser tab or a specified tab_id; submit=true presses Enter.", {"text": S, "field": S, "index": I, "submit": B, "tab_id": S}, browser_fill, required=["text"], level=Level.CONFIRM, timeout=60,
