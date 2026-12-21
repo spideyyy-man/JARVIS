@@ -53,12 +53,12 @@ class Featurizer:
         from openwakeword.utils import AudioFeatures, download_models
 
         # Recent openWakeWord wheels omit the preprocessing ONNX assets.
-        # Download only the shared feature/VAD assets when they are absent;
-        # passing [] avoids downloading every optional wake-word classifier.
+        # download_models always installs shared feature/VAD assets, while a
+        # non-empty name list limits classifier downloads to hey_jarvis.
         model_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
         required = (model_dir / "melspectrogram.onnx", model_dir / "embedding_model.onnx")
         if any(not path.is_file() for path in required):
-            download_models([])
+            download_models(["hey_jarvis"])
         self.af = AudioFeatures(inference_framework="onnx")
 
     def windows(self, audio: np.ndarray) -> np.ndarray:
