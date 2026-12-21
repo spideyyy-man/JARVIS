@@ -13,7 +13,15 @@ export interface RunningAgent { task_id: string; agent: string; title: string; s
 export interface ActiveTask { conversation_id: string; title: string; started: number }
 export interface VoiceSettings { wake_word: string; continuous: boolean; voice_name: string; rate: number; speak_replies: boolean; pitch?: number; wake_on_start?: boolean; language?: string; engine?: "local" | "browser" }
 export interface LocalVoice { enabled: boolean; running: boolean; unavailable: string; state?: string; error?: string; speech_model_ready?: boolean; wake_phrase?: string }
+export interface PerceptionStatus {
+  running: boolean;
+  screen_access: boolean;
+  interval_seconds: number;
+  last_error: string;
+  engine: { sequence: number; change_count: number; mode: string; threshold: number; retained_image_data: string };
+}
 export interface Status {
+  perception?: PerceptionStatus;
   state: AssistantState;
   active_task: ActiveTask | null;
   llm: LlmInfo;
