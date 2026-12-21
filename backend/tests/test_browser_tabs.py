@@ -149,7 +149,7 @@ def test_switch_tab_brings_selected_page_to_foreground(tmp_path):
         def __init__(self):
             self.enabled = True
             self.browser = None
-            self.settings = SimpleNamespace(data_dir=tmp_path)
+            self.settings = SimpleNamespace(data_dir=tmp_path, host="127.0.0.1", port=0)
 
         def capabilities(self):
             return {"browser_control": self.enabled}
