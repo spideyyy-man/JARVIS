@@ -324,6 +324,9 @@ def screen_read(ctx: ToolContext, contains: str = "") -> dict:
         out["active_window"] = active_window(ctx)["title"]
     except Exception:
         pass
+    perception = getattr(ctx.app, "perception", None)
+    if perception is not None:
+        out["perception"] = perception.observe(image, out.get("active_window", "")).to_dict()
     return out
 
 
