@@ -50,7 +50,12 @@ jobs:
         run: python -m pip install -e ".[dev,ci]"
       - name: Compile backend and tests
         run: python -m compileall -q jarvis tests
+      - name: Install Chromium for browser smoke test
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        run: python -m playwright install --with-deps chromium
       - name: Run complete backend test suite
+        env:
+          JARVIS_BROWSER_SMOKE: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' && '1' || '0' }}
         run: python -m pytest -q
 
   package:
