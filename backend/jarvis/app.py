@@ -151,7 +151,7 @@ class Jarvis:
             note = self.db.notify("warning", f"Language model '{data['provider']}' failed", f"{data['error']}" + (f" Falling back to '{data['next']}'." if data.get("next") else ""))
             self.bus.emit("notification", notification=note)
 
-    CAPABILITIES = {"screen_access": "Read the screen (JARVIS sees whatever is visible, including anything sensitive on screen)",
+    CAPABILITIES = {"screen_access": "Read and observe the screen (while enabled, JARVIS samples for changes every 5 seconds, briefly faster after changes; the background sampler does not retain screenshots or run OCR)",
                     "desktop_control": "Move the mouse and type (each action still asks for approval)",
                     "browser_control": "Drive JARVIS's own browser window (clicks and form input still ask for approval)"}
 
