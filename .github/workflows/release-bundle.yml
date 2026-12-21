@@ -79,7 +79,6 @@ jobs:
           path: |
             jarvis-windows-bundle.zip
             jarvis-windows-bundle.zip.sha256
-            backend/dist/*.whl
           if-no-files-found: error
           retention-days: 30
 
