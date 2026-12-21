@@ -11,6 +11,13 @@ class FakePage:
     def __init__(self, url="about:blank"):
         self.url = url
         self.closed = False
+        self.brought_to_front = False
+
+    async def bring_to_front(self):
+        self.brought_to_front = True
+
+    async def evaluate(self, _script):
+        return {"title": "fake page"}
 
     def is_closed(self):
         return self.closed
@@ -133,3 +140,29 @@ def test_browser_close_is_capability_gated_and_requires_approval():
         tool.preview({"tab_id": "tab-1"})
     with pytest.raises(SecurityError, match="browser control"):
         asyncio.run(tool.handler(ToolContext(app), tab_id="tab-1"))
+
+
+
+def test_switch_tab_brings_selected_page_to_foreground():
+    class SwitchApp:
+        def __init__(self):
+            self.enabled = True
+            self.browser = None
+
+        def capabilities(self):
+            return {"browser_control": self.enabled}
+
+    app = SwitchApp()
+    session, first, _ = make_session()
+    session.app = app
+    app.browser = session
+    registry = ToolRegistry()
+    register_browser(registry, app)
+    tool = registry.get("browser_switch_tab")
+
+    async def scenario():
+        await tool.handler(ToolContext(app), tab_id="tab-1")
+        assert first.brought_to_front is True
+        assert session.active_tab_id == "tab-1"
+
+    asyncio.run(scenario())
