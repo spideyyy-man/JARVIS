@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$CheckOnly,[switch]$Force,[string]$InstallRoot = "")
+param([switch]$CheckOnly,[string]$InstallRoot = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $Api = "https://api.github.com/repos/spideyyy-man/JARVIS"
@@ -63,7 +63,7 @@ try {
     if ($code -eq 404) { Write-Host "No stable release published yet. Nothing changed." -ForegroundColor Yellow; exit 0 }
     throw
 }
-if ($installedRef -eq $release.tag_name -and -not $Force) { Write-Host "Already on latest release $installedRef."; exit 0 }
+if ($installedRef -eq $release.tag_name) { Write-Host "Already on latest release $installedRef."; exit 0 }
 if ($CheckOnly) { Write-Host "Update available: $($release.tag_name)" -ForegroundColor Green; exit 0 }
 $bundle = @($release.assets | Where-Object name -eq "jarvis-windows-bundle.zip") | Select-Object -First 1
 $checksum = @($release.assets | Where-Object name -eq "jarvis-windows-bundle.zip.sha256") | Select-Object -First 1
@@ -117,7 +117,7 @@ try {
         throw "Bundle does not match expected JARVIS release layout."
     }
     $newPath = Join-Path $Releases $commit
-    if ((Test-Path $newPath) -and -not $Force) { throw "Release commit already exists locally; use -Force only for recovery." }
+    if (Test-Path $newPath) { throw "Release commit already exists locally. Refusing to overwrite an existing rollback snapshot." }
 
     Step "Create rollback snapshot and stable runtime"
     New-Item -ItemType Directory -Force -Path $Releases,(Split-Path $Runtime -Parent),$Backups | Out-Null
@@ -141,7 +141,6 @@ try {
     $venvBackup = Join-Path $Backups ("venv-" + $installedRef)
     if (-not (Test-Path $venvBackup)) { Copy-Tree $Runtime $venvBackup }
 
-    if (Test-Path $newPath) { Remove-Item $newPath -Recurse -Force }
     Move-Item $payload $newPath
 
     Step "Stop idle JARVIS and update its Python package"
