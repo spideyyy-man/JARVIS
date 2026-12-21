@@ -49,8 +49,16 @@ class Featurizer:
     """Streams audio through openWakeWord's feature pipeline exactly as the listener does, window by window."""
 
     def __init__(self):
-        from openwakeword.utils import AudioFeatures
+        import openwakeword
+        from openwakeword.utils import AudioFeatures, download_models
 
+        # Recent openWakeWord wheels omit the preprocessing ONNX assets.
+        # Download only the shared feature/VAD assets when they are absent;
+        # passing [] avoids downloading every optional wake-word classifier.
+        model_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
+        required = (model_dir / "melspectrogram.onnx", model_dir / "embedding_model.onnx")
+        if any(not path.is_file() for path in required):
+            download_models([])
         self.af = AudioFeatures(inference_framework="onnx")
 
     def windows(self, audio: np.ndarray) -> np.ndarray:
