@@ -1,13 +1,19 @@
 name: JARVIS Release Bundle
 
 on:
-  workflow_dispatch:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/windows/**"
+      - ".github/workflows/release-bundle.yml"
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: jarvis-release-${{ github.ref }}
@@ -73,13 +79,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/')
+  publish-release:
+    name: Publish versioned GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: jarvis-windows-bundle-${{ github.sha }}
+          path: release-assets
+
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            jarvis-windows-bundle.zip \
-            backend/dist/*.whl \
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
             --title "JARVIS ${GITHUB_REF_NAME}" \
             --generate-notes
