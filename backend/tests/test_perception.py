@@ -110,7 +110,9 @@ def test_sampler_observes_only_with_permission_and_resets_when_revoked():
     assert len(captures) == 1
 
 
-def test_sampler_uses_slower_interval_after_quiet_period():
+def test_sampler_uses_slower_interval_after_quiet_period(monkeypatch):
+    import jarvis.perception as perception
+
     sampler = PerceptionSampler(
         PerceptionEngine(),
         capture=lambda: Image.new("RGB", (32, 18), "black"),
@@ -118,6 +120,26 @@ def test_sampler_uses_slower_interval_after_quiet_period():
         enabled=lambda: True,
         stable_interval=5,
         change_interval=1.5,
-        burst_seconds=0,
+        burst_seconds=8,
     )
-    assert sampler.next_interval() == sampler.disabled_interval
+    sampler._was_enabled = True
+    sampler._last_change = 10.0
+    monkeypatch.setattr(perception.time, "monotonic", lambda: 20.0)
+    assert sampler.next_interval() == sampler.stable_interval
+
+
+def test_sampler_continues_if_foreground_window_lookup_fails():
+    sampler = PerceptionSampler(
+        PerceptionEngine(),
+        capture=lambda: Image.new("RGB", (32, 18), "black"),
+        active_window=lambda: (_ for _ in ()).throw(RuntimeError("unsupported")),
+        enabled=lambda: True,
+    )
+
+    async def scenario():
+        result = await sampler.sample_once()
+        assert result is not None
+        assert result.reason == "initial_frame"
+        assert result.active_window == ""
+
+    asyncio.run(scenario())
