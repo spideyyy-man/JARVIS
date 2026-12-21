@@ -2,8 +2,9 @@ import asyncio
 
 import pytest
 
-from jarvis.security import SecurityError
-from jarvis.tools.browser import BrowserSession
+from jarvis.security import Level, SecurityError
+from jarvis.tools.browser import BrowserSession, register as register_browser
+from jarvis.tools.registry import ToolContext, ToolRegistry
 
 
 class FakePage:
@@ -107,3 +108,28 @@ def test_closing_last_tab_creates_a_replacement():
         assert session.tabs()[0]["active"] is True
 
     asyncio.run(scenario())
+
+
+
+def test_browser_close_is_capability_gated_and_requires_approval():
+    class CapabilityApp:
+        def __init__(self):
+            self.enabled = True
+
+        def capabilities(self):
+            return {"browser_control": self.enabled}
+
+    app = CapabilityApp()
+    registry = ToolRegistry()
+    register_browser(registry, app)
+    tool = registry.get("browser_close")
+
+    assert tool.level is Level.CONFIRM
+    assert tool.preview({"tab_id": "tab-1"}) == "Close browser tab tab-1"
+    assert tool.preview({}) == "Close the entire JARVIS browser session"
+
+    app.enabled = False
+    with pytest.raises(SecurityError, match="browser control"):
+        tool.preview({"tab_id": "tab-1"})
+    with pytest.raises(SecurityError, match="browser_control"):
+        asyncio.run(tool.handler(ToolContext(app), tab_id="tab-1"))
