@@ -6,6 +6,8 @@ on:
       - "backend/**"
       - "frontend/**"
       - "scripts/windows/**"
+      - "Start-JARVIS-Local.bat"
+      - "Update-JARVIS.bat"
       - ".github/workflows/release-bundle.yml"
   push:
     branches: [main]
@@ -68,6 +70,7 @@ jobs:
           printf '%s\n' "${GITHUB_SHA}" > staging/BUILD_COMMIT
           printf '%s\n' "${GITHUB_REF_NAME}" > staging/BUILD_REF
           (cd staging && zip -qr ../jarvis-windows-bundle.zip .)
+          sha256sum jarvis-windows-bundle.zip > jarvis-windows-bundle.zip.sha256
 
       - name: Upload deployment bundle
         uses: actions/upload-artifact@v4
@@ -75,6 +78,7 @@ jobs:
           name: jarvis-windows-bundle-${{ github.sha }}
           path: |
             jarvis-windows-bundle.zip
+            jarvis-windows-bundle.zip.sha256
             backend/dist/*.whl
           if-no-files-found: error
           retention-days: 30
