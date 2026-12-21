@@ -215,6 +215,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "running_agents": list(j.agents.active.values()),
                 "pending_approvals": j.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
                 "voice": {"stt": j.settings.stt_provider, "tts": j.settings.tts_provider, "wake_word": j.settings.wake_word, **j.db.get_setting("voice", {})},
+                "perception": j.perception_sampler.status(),
                 "model_warm": j.model_warm, "version": "0.1.0", "time": time.time()}
 
     @app.get("/api/status")
