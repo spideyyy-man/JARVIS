@@ -47,7 +47,7 @@ export function Home() {
 
   return (
     <>
-      <ScreenHead title="Command Center" sub={sum ? sum.date : "Live overview of your assistant and this computer"} />
+      <ScreenHead title="Home" sub={sum ? sum.date : "Live overview of your assistant and this computer"} />
       <Loading error={error} loading={loading} empty={!data} />
       <div className="grid">
         <Panel className="s7 stretch home-assistant" title="Assistant" icon={<Sparkles size={14} />} testid="home-assistant">
@@ -80,7 +80,7 @@ export function Home() {
         <Panel className="s5 stretch" title="System vitals" icon={<GaugeIcon size={14} />} testid="home-vitals" actions={<button type="button" className="btn ghost sm" onClick={() => go("computer")}>Details</button>}>
           <div className="vitals">
             {([
-              ["CPU", m?.cpu.percent ?? null, hist.map((p) => p.cpu), m ? `${m.cpu.cores} cores · load ${m.cpu.load_avg[0]?.toFixed(2)}` : ""],
+              ["CPU", m?.cpu.percent ?? null, hist.map((p) => p.cpu), m ? m.cpu.load_avg?.[0] != null ? `${m.cpu.cores} cores, load ${m.cpu.load_avg[0].toFixed(2)}` : `${m.cpu.cores} cores` : ""],
               ["Memory", m?.memory.percent ?? null, hist.map((p) => p.memory), m ? `${m.memory.used_gb.toFixed(1)} / ${m.memory.total_gb.toFixed(1)} GB` : ""],
               ["Disk", m?.disk.percent ?? null, hist.map((p) => p.disk), m ? `${m.disk.free_gb.toFixed(0)} GB free` : ""],
             ] as const).map(([label, value, series, sub]) => (

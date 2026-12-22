@@ -8,7 +8,7 @@ interface Props {
   height?: number;
 }
 
-const COLORS: Record<AssistantState, string> = { idle: "#38bdf8", listening: "#22d3ee", thinking: "#38bdf8", speaking: "#7dd3fc", executing: "#fbbf24", error: "#f87171" };
+const COLORS: Record<AssistantState, string> = { idle: "#5a68e8", listening: "#5a68e8", thinking: "#5a68e8", speaking: "#5a68e8", executing: "#d08a1e", error: "#d8544a" };
 
 /** Canvas waveform: the real microphone signal when available, otherwise a synthetic one driven by state/level. */
 export function Waveform({ state, getWave, getLevel, height = 96 }: Props) {
@@ -36,7 +36,7 @@ export function Waveform({ state, getWave, getLevel, height = 96 }: Props) {
       ctx.clearRect(0, 0, w, h);
       const mid = h / 2;
       const color = COLORS[st];
-      ctx.strokeStyle = "rgba(56,189,248,0.14)";
+      ctx.strokeStyle = "rgba(128,136,160,0.3)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);

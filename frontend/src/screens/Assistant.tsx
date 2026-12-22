@@ -92,7 +92,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
         {v.turns.length === 0 && !v.reply && !live && (
           <div className="asst-empty dim">
-            <p>Say <b>“{wake}”</b>, hold <b>Ctrl+Space</b> while speaking, press <b>Ctrl+Alt+J</b> for one-shot listening, or tap the mic.</p>
+            <p>Say <b>“{wake}”</b> or press the mic. Things you can ask:</p>
             <div className="asst-try" data-testid="try-chips">
               {TRY.map((t) => (
                 <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>
@@ -149,8 +149,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   );
 }
 
-const TRY = ["what's the weather", "set a timer for 5 minutes", "add milk to my shopping list", "what is 15% of 240",
-  "convert 5 km to miles", "play some lo-fi music", "open notepad", "நேரம் என்ன"];
+const TRY = ["what's the weather", "set a timer for 5 minutes", "open notepad", "நேரம் என்ன"];
 
 function clock(left: number): string {
   const s = Math.max(0, Math.round(left));

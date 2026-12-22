@@ -53,7 +53,7 @@ export function LineChart({ values, color = "var(--cyan)", height = 150, label, 
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75].map((f) => (
-          <line key={f} x1="0" x2={w} y1={height * f} y2={height * f} stroke="rgba(56,189,248,0.1)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <line key={f} x1="0" x2={w} y1={height * f} y2={height * f} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         ))}
         {values.length > 1 && (
           <>
@@ -68,25 +68,13 @@ export function LineChart({ values, color = "var(--cyan)", height = 150, label, 
 }
 
 export function Gauge({ value, label, sub }: { value: number | null; label: string; sub?: string }) {
-  const r = 40;
-  const circ = 2 * Math.PI * r;
-  const sweep = 0.75; // 270 degree arc
-  const v = Math.max(0, Math.min(100, value ?? 0));
-  const color = levelColor(v);
+  const v = value === null ? 0 : Math.max(0, Math.min(100, value));
   return (
-    <div className="gauge" role="img" aria-label={`${label} ${value === null ? "unknown" : `${v.toFixed(0)} percent`}`}>
-      <svg viewBox="0 0 100 100">
-        <g transform="rotate(135 50 50)">
-          <circle cx="50" cy="50" r={r} fill="none" stroke="rgba(56,189,248,0.13)" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${circ * sweep} ${circ}`} />
-          <circle cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${Math.max(0.01, (circ * sweep * v) / 100)} ${circ}`} style={{ transition: "stroke-dasharray .6s ease, stroke .3s", filter: `drop-shadow(0 0 4px ${color})` }} />
-        </g>
-        <text x="50" y="50" textAnchor="middle" dominantBaseline="central" className="gauge-value">
-          {value === null ? "—" : v.toFixed(0)}
-          <tspan className="gauge-unit" dx="1" dy="-1">%</tspan>
-        </text>
-        <text x="50" y="84" textAnchor="middle" className="gauge-label">{label}</text>
-      </svg>
-      {sub && <div className="gauge-sub num">{sub}</div>}
+    <div className="gauge">
+      <div className="soft">{label}</div>
+      <div className="gauge-value">{value === null ? "—" : `${v.toFixed(0)}%`}</div>
+      <Bar value={v} />
+      {sub && <div className="gauge-sub dim">{sub}</div>}
     </div>
   );
 }

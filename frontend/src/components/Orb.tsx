@@ -8,7 +8,7 @@ interface Props {
   level?: () => number;
 }
 
-/** The assistant orb. Each state is visibly distinct; see orb rules in app.css. */
+/** The voice mark: five bars whose motion shows the state (the desktop icon draws the same, orb.py). */
 export function Orb({ state, size = "sm", level }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -30,19 +30,7 @@ export function Orb({ state, size = "sm", level }: Props) {
 
   return (
     <div ref={ref} className={`orb orb-${size}${level ? " orb-reactive" : ""}`} data-state={state} role="img" aria-label={`Assistant is ${state}`}>
-      <span className="orb-halo" />
-      <span className="orb-pulse p1" />
-      <span className="orb-pulse p2" />
-      <span className="orb-pulse p3" />
-      <svg className="orb-rings" viewBox="0 0 100 100" aria-hidden="true">
-        <circle className="ring-outer" cx="50" cy="50" r="47.5" />
-        <circle className="ring-mid" cx="50" cy="50" r="40" />
-        <circle className="ring-seg" cx="50" cy="50" r="44" />
-        <circle className="ring-sweep" cx="50" cy="50" r="44" />
-        <circle className="ring-arc a1" cx="50" cy="50" r="44" />
-        <circle className="ring-arc a2" cx="50" cy="50" r="36" />
-      </svg>
-      <span className="orb-core" />
+      <i /><i /><i /><i /><i />
     </div>
   );
 }

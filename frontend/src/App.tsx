@@ -23,7 +23,7 @@ import { SettingsScreen } from "./screens/Settings";
 
 const NAV = [
   { id: "assistant", label: "Assistant", icon: Sparkles },
-  { id: "home", label: "Command Center", icon: HomeIcon },
+  { id: "home", label: "Home", icon: HomeIcon },
   { id: "voice", label: "Voice", icon: Mic },
   { id: "conversations", label: "Conversations", icon: MessageSquare },
   { id: "agents", label: "Agents", icon: Bot },

@@ -69,7 +69,8 @@ export function Agents({ taskId }: { taskId: string | null }) {
                 <span className={a.stats.failed ? "bad" : ""}><b>{a.stats.failed ?? 0}</b> failed</span>
                 <span className="dim">last {ago(a.stats.last)}</span>
               </div>
-              <div className="label">Tools · {a.tools.length}</div>
+              <details className="agent-tools">
+              <summary>{a.tools.length} tools</summary>
               <div className="chips">
                 {a.tools.map((tool) => (
                   <span key={tool.name} className={`badge mono ${tool.trusted ? "green" : tool.level === "confirm" ? "amber" : ""}`} title={tool.trusted ? "confirm-level, allowlisted to run automatically" : tool.level === "confirm" ? "modifies the system: needs your approval" : "read-only: runs automatically"}>
@@ -77,6 +78,7 @@ export function Agents({ taskId }: { taskId: string | null }) {
                   </span>
                 ))}
               </div>
+              </details>
             </article>
           );
         })}
