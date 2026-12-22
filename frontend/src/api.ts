@@ -291,6 +291,7 @@ export const api = {
   toggleWorkflow: (id: string, enabled: boolean) => req<Workflow>("PATCH", `/api/workflows/${enc(id)}${q({ enabled })}`),
   deleteWorkflow: (id: string) => req<unknown>("DELETE", `/api/workflows/${enc(id)}`),
   workflowRuns: () => req<WorkflowRun[]>("GET", "/api/workflow-runs"),
+  checkUpdates: () => req<{ available: boolean; installed: string; latest: string | null }>("GET", "/api/updates/check"),
   notifications: () => req<Notification[]>("GET", "/api/notifications"),
   markNotificationsRead: () => req<unknown>("POST", "/api/notifications/read"),
 };
