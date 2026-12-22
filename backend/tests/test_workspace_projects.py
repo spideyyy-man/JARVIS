@@ -147,27 +147,29 @@ def test_the_hover_panel_lists_projects_with_a_dot_per_ai():
         root.destroy()
 
 
-def test_the_new_icon_is_solid_and_its_bezel_carries_the_state():
-    """The puck is opaque everywhere inside its edge - ticks drawn straight onto it used to punch see-through holes
-    that showed a light desktop through them - and only the lit ticks change with the state."""
-    import math
-
-    from jarvis.orb import COLORS, ORB_R, SIZE, TICK_IN, TICK_OUT, TICKS, OrbState, render, tick_levels
+def test_the_icon_is_solid_and_its_bars_carry_the_state():
+    from jarvis.orb import COLORS, SIZE, OrbState, bar_levels, render
 
     for state in ("waiting", "thinking", "speaking", "offline"):
         img = render(OrbState(state=state, t=0.8, color=COLORS[state], timer=0.5, approval=state == "thinking"))
-        c = SIZE / 2
-        for i in range(TICKS):  # every tick position, lit or not, is solid
-            a = -math.pi / 2 + 2 * math.pi * i / TICKS
-            r = (TICK_IN + TICK_OUT) / 2
-            assert img.getpixel((int(c + math.cos(a) * r), int(c + math.sin(a) * r)))[3] == 255, (state, i)
-        assert img.getpixel((int(c), int(c - ORB_R + 3)))[3] == 255
-    wait, _ = tick_levels("waiting", 1.0)
-    assert sum(v > 0.6 for v in wait) <= 4 and min(wait) > 0.1  # at rest: one travelling tick and a short tail
-    off, _ = tick_levels("offline", 1.0)
-    assert max(off) < 0.1  # offline: no light at all
-    speak, extra = tick_levels("speaking", 1.0)
-    assert max(extra) > 0.5  # speaking: the ticks reach inward like an equaliser
+        c = SIZE // 2
+        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-24, 25, 4) for dy in (-10, 0, 10)), state
+    assert max(bar_levels("offline", 1.0)) == 0  # off: five still dots
+    assert max(bar_levels("waiting", 1.0)) < 0.3 < max(bar_levels("speaking", 1.0))  # quiet at rest, tall when speaking
+    assert bar_levels("thinking", 1.0) != bar_levels("thinking", 1.2)
+
+
+def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening():
+    pytest.importorskip("tkinter")
+    from jarvis.overlay import ORB, caption_for, keep_on_screen
+
+    x, y = keep_on_screen(1330, 146, (0, 0, 1366, 728))  # the position found on the owner's laptop
+    assert x + ORB - 6 <= 1366 and y == 146
+    assert keep_on_screen(-500, 9000, (0, 0, 1366, 728)) == (-6, 728 - ORB + 18)
+    data = {"last": {"request": "open notepad", "reply": "Opening it."}}
+    assert caption_for("thinking", data)[1] == "open notepad"
+    assert caption_for("speaking", data)[1] == "Opening it."
+    assert caption_for("waiting", data) == ("", "")
 
 
 def test_each_project_keeps_its_own_colour():
@@ -198,14 +200,14 @@ def test_project_colours_never_look_like_a_jarvis_state():
 
     live = {k: v for k, v in COLORS.items() if k not in ("error", "offline", "loading")}
     assert set(live.values()) == {COLORS["waiting"]}  # every working state is the same cyan
-    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#22d3ee"  # the card follows the icon
-    reserved = [COLORS["waiting"], COLORS["error"], AMBER]
+    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#eceff6"  # the card follows the icon
+    reserved = [COLORS["error"], AMBER]  # JARVIS itself is white, so only the alarms own a hue
     for c in PROJECT_COLORS:
         h, s = _hue_sat(c)
         assert s > 0.5, c  # a real colour, not a grey
         for r in reserved:
             rh, _ = _hue_sat(r)
-            assert min(abs(h - rh), 360 - abs(h - rh)) >= 12, (c, r)  # never the hue of cyan, red or amber
+            assert min(abs(h - rh), 360 - abs(h - rh)) >= 12, (c, r)  # never the hue of red or amber
     six = assign_colors([f"p{i}" for i in range(6)])
     assert set(six.values()) == set(PROJECT_COLORS[:CORE_COLORS])  # six projects get the six bold colours
     eight = assign_colors([f"p{i}" for i in range(8)])
@@ -242,22 +244,15 @@ def test_long_project_names_no_longer_push_the_ai_dots_off_the_card():
         root.destroy()
 
 
-def test_the_resting_icon_shows_projects_as_coloured_arcs():
-    from jarvis.orb import COLORS, TICKS, OrbState, project_ticks, render
+def test_the_resting_dots_wear_the_project_colours():
+    from jarvis.orb import BAR_GAP, COLORS, SIZE, OrbState, render
 
     projects = (((245, 158, 11), 2, 1), ((167, 139, 250), 1, 0), ((52, 211, 153), 1, 1))
-    ticks = project_ticks(projects, 1.0)
-    assert len(ticks) == TICKS
-    colours = [c for c, _v in ticks if c]
-    assert colours.count((245, 158, 11)) > colours.count((167, 139, 250))  # arcs are sized by their AIs
-    assert sum(1 for c, _v in ticks if c is None) == 3  # a gap between arcs
-    idle = [v for c, v in ticks if c == (167, 139, 250)]
-    assert max(idle) == min(idle)  # an idle project's arc does not move...
-    busy = [v for c, v in ticks if c == (52, 211, 153)]
-    assert max(busy) > min(busy)  # ...a working one shimmers
     img = render(OrbState(state="waiting", t=1.0, color=COLORS["waiting"], projects=projects))
-    assert img.size[0] > 0
-    # while JARVIS is busy its own state takes the bezel back
+    for k, (rgb, _total, _working) in enumerate(projects):
+        px = img.getpixel((round(SIZE / 2 + (k - 1) * BAR_GAP - 0.5), SIZE // 2))
+        assert all(abs(a - b) < 40 for a, b in zip(px[:3], rgb)), (k, px)
+    # while JARVIS is busy the bars are its own again
     assert render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"], projects=projects)).tobytes() == \
         render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"])).tobytes()
 

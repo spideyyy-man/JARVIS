@@ -1,15 +1,17 @@
-"""The floating JARVIS icon: a small always-on-top circle on the screen edge.
+"""The floating JARVIS icon: a small always-on-top capsule on the screen edge.
 
     python -m jarvis.overlay [--parent PID]      (the desktop app starts it; it exits when that process ends)
 
-The puck's bezel shows the state by its motion; JARVIS is always cyan (orb.py), red on an error, grey when not
-reachable, amber when an action waits for approval. Other colours are the projects'.
-- Hover (or click to keep it open): a compact panel that fades in - one status line, the projects AI agents are working
+The capsule's five bars show the state by their motion (orb.py): white, red on an error, grey when not reachable, amber
+when an action waits for approval. Other colours are the projects'.
+- Click: talk (no wake word needed); click while it is speaking: stop. Right-click: a menu.
+- While it listens, thinks or speaks, a caption beside it shows the words. Failures show there too.
+- Hover: a compact panel that fades in - one status line, the projects AI agents are working
   on (one dot per AI: filled working, hollow idle), the last request and reply, a "Last 5" drop-down, a command box,
   and Talk / Window.
 - An action waiting for approval shows by itself, without hovering: a small bar under the circle with what it is,
   a moving progress line, and Allow / Deny.
-Drag the circle to move it; the position is remembered.
+Drag it to move it; the position is remembered.
 
 A separate process with tkinter (part of Python): it only talks to the local API, polling /api/overlay twice a second.
 Widgets are built once and only their text changes, so nothing jumps or flickers while it is open.
@@ -35,9 +37,11 @@ ORB = SIZE  # the icon window (the orb itself is smaller; the rest is room for i
 PANEL_W = 272
 HOVER_OPEN_S, HOVER_CLOSE_S = 0.35, 0.45  # a deliberate hover opens the card; passing by does not
 BAR_W = 250
-KEY = "#010203"  # transparent colour around the circle
-BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#0b1220", "#131c30", "#e2e8f0", "#8b98ad", "#1f2a44", "#22d3ee", "#f59e0b"
-COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # JARVIS is cyan; red error, grey off (see orb.COLORS)
+CAPTION_W = 260
+CAPTION_STATES = ("recording", "listening", "following", "transcribing", "thinking", "executing", "speaking", "error")
+KEY = "#010203"  # transparent colour around the capsule
+BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#1b1e27", "#272b37", "#eef0f6", "#9aa2b4", "#343947", "#8c9bff", "#f59e0b"
+COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # JARVIS is white; red error, grey off (see orb.COLORS)
 LABELS = {"idle": "Ready", "waiting": "Say “Jarvis”", "recording": "Listening…", "transcribing": "Understanding…",
           "thinking": "Thinking…", "executing": "Working…", "speaking": "Speaking", "error": "Something went wrong", "offline": "Not running",
           "loading": "Loading speech model…", "listening": "Listening…", "following": "Listening — just keep talking"}
@@ -138,7 +142,7 @@ def rounded_image(w: int, h: int, r: int, fill: str, bg: str):
 class Pill(tk.Canvas):
     """A rounded button: text on an anti-aliased pill, lighter while hovered."""
 
-    def __init__(self, parent, text: str, cmd, bg: str = "#1e293b", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
+    def __init__(self, parent, text: str, cmd, bg: str = "#2f3442", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
         import tkinter.font as tkfont
 
         f = tkfont.Font(font=font)
@@ -222,7 +226,7 @@ class Overlay:
         self.root.configure(bg=KEY)
         self.canvas = tk.Canvas(self.root, width=ORB, height=ORB, bg=KEY, highlightthickness=0, cursor="hand2")
         self.canvas.pack()
-        x, y = self._start_position()
+        x, y = keep_on_screen(*self._start_position(), self._area())
         self.root.geometry(f"{ORB}x{ORB}+{x}+{y}")
         self.root.update_idletasks()
         # The smooth orb (orb.py) on a per-pixel-alpha window; the old flat canvas drawing is the fallback.
@@ -243,8 +247,10 @@ class Overlay:
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
-        self.canvas.bind("<Button-3>", lambda _e: self._talk())
+        self.canvas.bind("<Button-3>", self._menu)
+        self.flash: tuple[str, float] = ("", 0.0)
         self._build_panel()
+        self._build_caption()
         self._build_approval_bar()
         threading.Thread(target=self._poll, daemon=True, name="overlay-poll").start()
         self.root.after(100, self._tick)
@@ -274,13 +280,66 @@ class Overlay:
 
     def _release(self, _e):
         if self._moved:
+            x, y = keep_on_screen(self.root.winfo_x(), self.root.winfo_y(), self._area())
+            self.root.geometry(f"+{x}+{y}")
             try:
-                self.pos_file.write_text(json.dumps({"x": self.root.winfo_x(), "y": self.root.winfo_y()}))
+                self.pos_file.write_text(json.dumps({"x": x, "y": y}))
             except OSError:
                 pass
-        else:  # a click goes into the window (the card itself opens on hover)
+        else:  # a click is the main action: talk, or stop it talking (the card opens on hover)
             self._hide_panel()
-            self._open_window()
+            self.hover_since = None
+            if self._speaking():
+                self._pause()
+            elif self.data:
+                self._talk()
+            else:
+                self._open_window()
+
+    def _speaking(self) -> bool:
+        return self._state() == "speaking" or bool(((self.data or {}).get("voice") or {}).get("talking"))
+
+    def _menu(self, e):
+        m = tk.Menu(self.root, tearoff=0)
+        m.add_command(label="Talk", command=self._talk)
+        m.add_command(label="Stop talking", command=self._pause, state="normal" if self._speaking() else "disabled")
+        m.add_command(label="Turn sound off" if (self.data or {}).get("sound", True) else "Turn sound on", command=self._toggle_sound)
+        m.add_command(label="Open JARVIS", command=self._open_window)
+        self._hide_panel()
+        m.tk_popup(e.x_root, e.y_root)
+
+    # -- the caption: what it heard and what it says, without opening anything -------------------------------------------
+    def _build_caption(self):
+        c = self.caption = tk.Toplevel(self.root)
+        c.overrideredirect(True)
+        c.attributes("-topmost", True)
+        c.configure(bg=BG, highlightthickness=0)
+        c.withdraw()
+        round_window(c, LINE)
+        self.caption_fade = Fader(c)
+        self.cap_title = tk.Label(c, text="", font=BOLD, fg=FG, bg=BG, anchor="w")
+        self.cap_title.pack(fill="x", padx=10, pady=(7, 0))
+        self.cap_text = tk.Label(c, text="", font=FONT, fg=MUTED, bg=BG, anchor="w", justify="left", wraplength=CAPTION_W - 22)
+        self.cap_text.pack(fill="x", padx=10, pady=(0, 7))
+
+    def _render_caption(self):
+        title, text = caption_for(self._state(), self.data or {})
+        if not title and time.time() < self.flash[1]:  # a live state outranks an older note
+            title, text = self.flash[0], ""
+        if not title or self.panel_fade.shown or self.bar_fade.shown:
+            self.caption_fade.hide()
+            return
+        self._set_text("cap_title", self.cap_title, title)
+        self._set_text("cap_text", self.cap_text, text)
+        self.caption.update_idletasks()
+        h = self.caption.winfo_reqheight()
+        ox, oy = self.root.winfo_x(), self.root.winfo_y()
+        ax, ay, aw, ah = self._area()
+        left = ox - CAPTION_W
+        x = left if left >= ax else ox + ORB
+        y = max(ay + 4, min(oy + ORB // 2 - h // 2, ay + ah - h - 4))
+        self._geometry(self.caption, f"{CAPTION_W}x{h}+{x}+{y}")
+        self.caption_fade.show()
 
     def _area(self) -> tuple[int, int, int, int]:
         return work_area() or (0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
@@ -298,7 +357,7 @@ class Overlay:
             self._texts[key] = text
             widget.configure(text=text, **extra)
 
-    def _button(self, parent, text: str, cmd, bg: str = "#1e293b", fg: str = FG, font=SMALL) -> Pill:
+    def _button(self, parent, text: str, cmd, bg: str = "#2f3442", fg: str = FG, font=SMALL) -> Pill:
         return Pill(parent, text, cmd, bg=bg, fg=fg, font=font)
 
     # -- the hover card ------------------------------------------------------------------------------------------------------
@@ -346,7 +405,7 @@ class Overlay:
         self.entry = tk.Entry(field.inner, font=FONT, bg=CARD, fg=FG, insertbackground=FG, relief="flat", highlightthickness=0, bd=0)
         self.entry.pack(fill="x", ipady=2, padx=4)
         self.entry.bind("<Return>", lambda _e: self._send())
-        self._button(self.box, "➤", self._send, bg="#0e7490").pack(side="right")
+        self._button(self.box, "➤", self._send, bg="#3d4fe0").pack(side="right")
 
         self.last_toggle = tk.Label(p, text="˅  Last reply", font=SMALL, fg=MUTED, bg=BG, anchor="w", cursor="hand2")
         self.last_toggle.pack(fill="x", padx=12, pady=(6, 0))
@@ -393,7 +452,7 @@ class Overlay:
             cx, cy = self.root.winfo_rootx() + ORB / 2, self.root.winfo_rooty() + ORB / 2
         except tk.TclError:
             return False
-        return (px - cx) ** 2 + (py - cy) ** 2 <= 24 ** 2
+        return abs(px - cx) <= 30 and abs(py - cy) <= 18
 
     def _show_panel(self):
         self.outside_since = None
@@ -534,6 +593,7 @@ class Overlay:
         self.phase += 0.12
         self._draw()
         self._draw_bar_line()
+        self._render_caption()
         self._hover()
         self.root.after(16 if self.layered else 40, self._tick)
 
@@ -665,7 +725,7 @@ class Overlay:
         """((r, g, b), total, working) per project, for the coloured arcs on the resting icon."""
         out = []
         for g in ((self.data or {}).get("projects") or {}).get("projects") or []:
-            h = g.get("color") or "#22d3ee"
+            h = g.get("color") or ACCENT
             out.append(((int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)), g.get("total", 1), g.get("working", 0)))
         return tuple(out)
 
@@ -714,7 +774,7 @@ class Overlay:
         self._set_text("you", self.you, "You: " + elide(ex.get("request") or "-", 80))
         self._set_text("reply", self.reply, elide(ex.get("reply") or "-", 360))
         talking = state == "speaking" or bool((d.get("voice") or {}).get("talking"))
-        self.pause_btn.set_fg(FG if talking else "#475569")  # lit only while there is something to pause
+        self.pause_btn.set_fg(FG if talking else "#5b6272")  # lit only while there is something to pause
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()
@@ -729,6 +789,7 @@ class Overlay:
 
     # -- actions --------------------------------------------------------------------------------------------------------
     def _flash(self, text: str):
+        self.flash = (text, time.time() + 2.5)  # in the caption too: the card is usually closed when something fails
         self._texts["note_override"] = "1"
         self.note.configure(text=text)
         self.root.after(2500, lambda: self._texts.pop("note_override", None))
@@ -761,7 +822,11 @@ class Overlay:
         self._bg(go, "sent")
 
     def _talk(self):
-        self._bg(lambda: self.api.call("POST", "/api/ui/listen"), "listening…")
+        def go():
+            r = self.api.call("POST", "/api/ui/listen")
+            if not r.get("local") and not r.get("windows"):
+                self._open_window(listen=True)  # no microphone listener and no window: nothing would hear
+        self._bg(go, "Listening…")
 
     def _decide_current(self, approve: bool):
         aid = self.current_approval
@@ -811,17 +876,38 @@ class Overlay:
                 raise RuntimeError("no window found")
         self._bg(go)
 
-    def _open_window(self):
+    def _open_window(self, listen: bool = False):
         def go():
             from types import SimpleNamespace
 
             from . import desktop_app
 
-            desktop_app.bring_up(SimpleNamespace(settings=self.settings))
+            desktop_app.bring_up(SimpleNamespace(settings=self.settings), listen=listen)
         self._bg(go)
 
     def run(self):
         self.root.mainloop()
+
+
+def keep_on_screen(x: int, y: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
+    """The capsule stays wholly inside the work area (its transparent margin may hang over). A saved position had left
+    half of the icon off the right edge, where it could not be hovered or clicked."""
+    ax, ay, aw, ah = area
+    return max(ax - 6, min(x, ax + aw - ORB + 6)), max(ay - 18, min(y, ay + ah - ORB + 18))
+
+
+def caption_for(state: str, data: dict) -> tuple[str, str]:
+    """(title, words) for the caption, or ("", "") when there is nothing to show."""
+    if state not in CAPTION_STATES:
+        return "", ""
+    voice, last = data.get("voice") or {}, data.get("last") or {}
+    if state == "error":
+        return LABELS["error"], elide(voice.get("error") or data.get("detail") or "", 120)
+    if state == "speaking":
+        return LABELS[state], elide(last.get("reply"), 160)
+    if state in ("thinking", "executing"):
+        return LABELS[state], elide(last.get("request"), 120)
+    return LABELS.get(state, state), ""
 
 
 def focus_window(hwnd: int) -> bool:
