@@ -2,6 +2,7 @@
 with Windows). Finds icon buttons that have no visible words, which reading the screen cannot."""
 from __future__ import annotations
 
+import base64
 import json
 import platform
 import subprocess
@@ -34,7 +35,9 @@ def read_controls(hwnd: int = 0, timeout: int = 15) -> list[dict]:
     if platform.system() != "Windows":
         return []
     try:
-        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "-"], input=SCRIPT.replace("__HWND__", str(int(hwnd))),
+        # encoded, not piped: fed through stdin, PowerShell runs a script line by line and silently drops its blocks
+        code = base64.b64encode(SCRIPT.replace("__HWND__", str(int(hwnd))).encode("utf-16-le")).decode()
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", code],
                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         found = json.loads(out.stdout.strip() or "[]")
     except (OSError, subprocess.TimeoutExpired, ValueError):

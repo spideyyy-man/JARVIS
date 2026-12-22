@@ -349,7 +349,7 @@ def _appears(ctx: ToolContext, text: str, seconds: float = 5.0) -> bool:
                 return True
         except Exception:  # noqa: BLE001 - no window title on this system
             pass
-        if any(has(c["text"]) for c in ctx.app.ui_controls()) or any(has(l["text"]) for l in ocr_lines(ctx.app.capture_screen())):
+        if any(has(l["text"]) for l in ocr_lines(ctx.app.capture_screen())) or any(has(c["text"]) for c in ctx.app.ui_controls()):  # cheaper first
             return True
         if time.time() >= deadline:
             return False
