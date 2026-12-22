@@ -68,3 +68,6 @@ jobs:
       - name: Verify SQLite online snapshot while the database is open
         shell: pwsh
         run: python scripts/windows/tests/test-sqlite-snapshot.py
+      - name: Verify same-commit release reuse
+        shell: pwsh
+        run: ./scripts/windows/tests/test-release-directory-reuse.ps1

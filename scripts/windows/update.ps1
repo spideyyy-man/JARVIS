@@ -70,6 +70,7 @@ function Compare-Integrity($Before,$After) {
     return ($Before.env.sha256 -eq $After.env.sha256 -and (Integrity-Aggregate $Before.database) -eq (Integrity-Aggregate $After.database) -and (Integrity-Aggregate $Before.model_cache) -eq (Integrity-Aggregate $After.model_cache))
 }
 . (Join-Path $PSScriptRoot "junction.ps1")
+. (Join-Path $PSScriptRoot "release-directory.ps1")
 function Jarvis-Pid {
     foreach ($c in @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
@@ -179,7 +180,8 @@ try {
         throw "Bundle does not match expected JARVIS release layout."
     }
     $newPath = Join-Path $Releases $commit
-    if (Test-Path $newPath) { throw "Release commit already exists locally. Refusing to overwrite an existing rollback snapshot." }
+    $reuseExistingRelease = Test-ExistingReleaseDirectory -Path $newPath -Commit $commit
+    if ($reuseExistingRelease) { Write-Host "Release commit already exists and is valid; reusing the same-commit release directory." }
 
     Step "Create rollback snapshot and stable runtime"
     New-Item -ItemType Directory -Force -Path $Releases,(Split-Path $Runtime -Parent),$Backups | Out-Null
@@ -209,7 +211,12 @@ try {
     $venvBackup = Join-Path $Backups ("venv-" + $installedRef)
     if (-not (Test-Path $venvBackup)) { Copy-Tree $Runtime $venvBackup }
 
-    Move-Item $payload $newPath
+    if ($reuseExistingRelease) {
+        Set-Content -LiteralPath (Join-Path $newPath "BUILD_REF") -Value $ref -Encoding ASCII
+        Remove-Item -LiteralPath $payload -Recurse -Force
+    } else {
+        Move-Item $payload $newPath
+    }
 
     Step "Update the preserved Python runtime"
     $python = Join-Path $Runtime "Scripts\python.exe"
@@ -228,7 +235,7 @@ try {
     }
     $rootWindowsScripts = Join-Path $InstallRoot "scripts\windows"
     New-Item -ItemType Directory -Force -Path $rootWindowsScripts | Out-Null
-    foreach ($name in @("update.ps1","junction.ps1","sqlite-snapshot.py")) {
+    foreach ($name in @("update.ps1","junction.ps1","sqlite-snapshot.py","release-directory.ps1")) {
         $source = Join-Path $Current ("scripts\windows\" + $name)
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $rootWindowsScripts $name) -Force
