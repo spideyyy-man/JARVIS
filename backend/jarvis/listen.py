@@ -1078,6 +1078,14 @@ class LocalListener:
                         cooldown_until = time.time() + 1.5
                         if self.state == "transcribing":
                             self._set("waiting")
+        except MemoryError as e:
+            # Native wake-word / audio allocations can fail under system-wide memory pressure.
+            # Do not let the daemon thread disappear silently: stop the mic cleanly and expose
+            # an actionable error so push-to-talk / browser input remain available.
+            self.error = "local wake listener ran out of memory; close memory-heavy apps and restart voice listening"
+            with contextlib.suppress(Exception):
+                self.log("listener memory exhausted", error=f"{type(e).__name__}: {e}")
+            self._set("error", error=self.error)
         finally:
             stream.stop()
             stream.close()
