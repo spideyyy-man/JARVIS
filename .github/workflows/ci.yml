@@ -58,7 +58,8 @@ jobs:
           if ($errors.Count -gt 0) {
             $errors | Format-List
             throw "PowerShell syntax validation failed."
-          }      - name: Verify junction removal never deletes its target
+          }
+      - name: Verify junction removal never deletes its target
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP "jarvis-junction-target"
