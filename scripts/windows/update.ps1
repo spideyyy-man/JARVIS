@@ -56,6 +56,13 @@ function Get-IntegritySnapshot {
 function Compare-Integrity($Before,$After) {
     return ($Before.env.sha256 -eq $After.env.sha256 -and (Integrity-Aggregate $Before.database) -eq (Integrity-Aggregate $After.database) -and (Integrity-Aggregate $Before.model_cache) -eq (Integrity-Aggregate $After.model_cache))
 }
+function Remove-CurrentJunction {
+    if (-not (Test-Path -LiteralPath $Current)) { return }
+    $link = Get-Item -LiteralPath $Current -Force
+    if ($link.LinkType -ne "Junction") { throw "The current path is not a junction; refusing to remove it." }
+    & $env:ComSpec /d /c ('rmdir "' + $Current + '"')
+    if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $Current)) { throw "Could not safely remove the current junction (exit $LASTEXITCODE)." }
+}
 function Jarvis-Pid {
     foreach ($c in @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
@@ -206,7 +213,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Python dependency check failed." }
 
     Step "Switch active code version"
-    if (Test-Path $Current) { Remove-Item $Current -Force }
+    Remove-CurrentJunction
     New-Item -ItemType Junction -Path $Current -Target $newPath | Out-Null
     foreach ($name in @("Start-JARVIS-Local.bat","Update-JARVIS.bat")) {
         $source = Join-Path $Current $name
@@ -242,7 +249,7 @@ try {
             Move-Item $oldVenv $Runtime
         }
         if ($legacy -and (Test-Path $legacy)) {
-            if (Test-Path $Current) { Remove-Item $Current -Force }
+            Remove-CurrentJunction
             New-Item -ItemType Junction -Path $Current -Target $legacy | Out-Null
             if ($venvBackup -and (Test-Path $venvBackup)) { Copy-Tree $venvBackup $Runtime @("/MIR") }
             $integrityPassed = $null
