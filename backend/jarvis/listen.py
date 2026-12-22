@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .hands import DICTATION_IDLE, Hands
+
 RATE = 16000
 WAKE_SKIP_FRAMES = 5  # 0.4 s after the wake word: the end of "Jarvis" and the chime are not the request
 PRE_ROLL_FRAMES = 6  # 0.48 s kept before a follow-up starts, so its first word is not cut off
@@ -986,7 +988,7 @@ class LocalListener:
                                         self._frames.get_nowait()
                                     cooldown_until = time.time() + 1.5
                                     pre.clear()
-                                    if self.state == "following":
+                                    if self.state == "following" and not self._follow_until:
                                         self._set("waiting")
                                     continue
                                 trigger = "jarvis"  # just "Jarvis": chime, then listen for the request
@@ -1050,7 +1052,7 @@ class LocalListener:
                             wake.reset()
                             cooldown_until = time.time() + 1.5
                             if self.state == "transcribing":
-                                self._set("waiting")
+                                self._set("following" if time.time() < self._follow_until else "waiting")
                         else:
                             self._set("waiting", note="nothing said")
                         continue
@@ -1077,7 +1079,7 @@ class LocalListener:
                         wake.reset()
                         cooldown_until = time.time() + 1.5
                         if self.state == "transcribing":
-                            self._set("waiting")
+                            self._set("following" if time.time() < self._follow_until else "waiting")
         except MemoryError as e:
             # Native wake-word / audio allocations can fail under system-wide memory pressure.
             # Do not let the daemon thread disappear silently: stop the mic cleanly and expose
@@ -1316,6 +1318,7 @@ class VoiceService:
 
     def __init__(self, app, speaker=None):
         self.app = app
+        self.hands = Hands(app)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.listener: LocalListener | None = None
         self.conversation: str | None = None
@@ -1491,7 +1494,7 @@ class VoiceService:
                 self.speaker.chime()
         if not on and self._follow_pending and self.listener:  # the whole reply has been said: listen for the next thing
             self._follow_pending = False
-            self.listener.follow_up(FOLLOW_UP_SECONDS)
+            self.listener.follow_up(DICTATION_IDLE if self.hands.dictating() else FOLLOW_UP_SECONDS)
         if self.loop and not self.loop.is_closed():
             def report():
                 if on:
@@ -1544,6 +1547,23 @@ class VoiceService:
         """A spoken request: announce it (the window shows it), run it, and say the reply as it streams in."""
         from .db import new_id
         from .speak import SentenceSplitter
+
+        was_dictating = self.hands.dictating()
+        try:
+            done = await asyncio.to_thread(self.hands.act, text)  # dictation and plain keys never reach the model
+        except Exception as e:  # noqa: BLE001 - say so; a silent failure looks like it typed
+            done = f"I couldn't do that: {e}"
+        if done is not None:
+            on = self.hands.dictating()
+            if done and self.speaker:
+                self.speaker.say(done)
+                self._follow_pending = True
+            else:
+                if self.speaker and on != was_dictating:
+                    self.speaker.chime()  # dictation started or stopped
+                if self.listener:
+                    self.listener.follow_up(DICTATION_IDLE if on else FOLLOW_UP_SECONDS)
+            return {"text": done, "hands": True}
 
         now = time.time()
         if not self.conversation or now - self.last_used > self.CONVERSATION_IDLE:

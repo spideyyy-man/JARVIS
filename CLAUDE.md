@@ -600,6 +600,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   brain model arrives**: Anthropic works by setting the key (auto = team). An OpenAI-compatible hosted brain also needs
   `JARVIS_AGENT_MODE=team` and `JARVIS_SWARM_CONCURRENCY=4`. Keep system prompts free of per-request text (cache).
   Token usage per task is in `tasks.evaluation.tokens`. Not yet run against a real hosted model.
+- **Voice as keyboard** (2026-12-23, `hands.py`, `tests/test_hands.py`): "start dictation" types everything spoken into
+  the focused window until "stop dictation" (or 60 s of silence); "scratch that", "new line". Exact phrases such as
+  "scroll down", "copy", "paste", "switch window" act at once, without approval - they are the owner's own words, never a
+  tool's or model's - and need `desktop_control`. Offline listener only, English phrases. Not tried with a real microphone.
+  Known risk: other voices heard during dictation are typed too.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old
