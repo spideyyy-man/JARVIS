@@ -346,6 +346,7 @@ def wait_for_text(ctx: ToolContext, text: str, timeout_s: int = 20) -> dict:
 
 def mouse_scroll(ctx: ToolContext, amount: int) -> dict:
     require(ctx, "desktop_control")
+    hands_off(ctx)
     mouse, _ = _mouse()
     mouse.scroll(0, max(-30, min(int(amount), 30)))
     return {"scrolled": amount}
@@ -371,6 +372,33 @@ def find_on_screen(lines: list[dict], text: str, occurrence: int = 1) -> dict:
 
 
 # ------------------------------------------------------------------ mouse / keyboard
+HALT_S = 30.0  # after the owner takes over, how long mouse and keyboard stay theirs
+_halted_until = 0.0
+
+
+def _pointer() -> tuple[int, int] | None:
+    try:
+        return _mouse()[0].position
+    except Exception:  # noqa: BLE001 - no display: nothing to watch
+        return None
+
+
+def hands_off(ctx: ToolContext) -> None:
+    """Called right before JARVIS uses the mouse or keyboard: moving the mouse is how the owner says "stop".
+    A spoken key ("scroll down") is the owner acting, so it is never refused."""
+    global _halted_until
+    if ctx.actor == "voice":
+        return
+    if time.time() >= _halted_until:
+        a = _pointer()
+        time.sleep(0.15)
+        b = _pointer()
+        if not (a and b) or abs(a[0] - b[0]) + abs(a[1] - b[1]) <= 8:
+            return
+        _halted_until = time.time() + HALT_S
+    raise SecurityError("Stopped: the mouse was moved, so the owner is using the computer. Do not retry; ask before continuing.")
+
+
 def _mouse():
     from pynput.mouse import Button, Controller
 
@@ -388,12 +416,14 @@ def click_text(ctx: ToolContext, text: str, occurrence: int = 1, button: str = "
     require(ctx, "screen_access")
     require(ctx, "desktop_control")
     hit = find_on_screen(ocr_lines(ctx.app.capture_screen()), text, occurrence)
+    hands_off(ctx)
     _click(hit["cx"], hit["cy"], button, double)
     return {"clicked": hit["text"], "at": [hit["cx"], hit["cy"]], "matches_on_screen": hit["matches"]}
 
 
 def mouse_click(ctx: ToolContext, x: int, y: int, button: str = "left", double: bool = False) -> dict:
     require(ctx, "desktop_control")
+    hands_off(ctx)
     _click(x, y, button, double)
     return {"clicked_at": [x, y], "button": button}
 
@@ -403,8 +433,11 @@ def type_text(ctx: ToolContext, text: str, press_enter: bool = False) -> dict:
     from pynput.keyboard import Controller, Key
 
     kb = Controller()
-    kb.type(text)
+    for i in range(0, len(text), 40):  # in pieces, so a long text can be stopped part-way
+        hands_off(ctx)
+        kb.type(text[i:i + 40])
     if press_enter:
+        hands_off(ctx)
         kb.press(Key.enter)
         kb.release(Key.enter)
     return {"typed_chars": len(text), "pressed_enter": press_enter}
@@ -435,6 +468,7 @@ def press_keys(ctx: ToolContext, keys: str) -> dict:
     from pynput.keyboard import Controller
 
     kb, parsed = Controller(), parse_keys(keys)
+    hands_off(ctx)
     for k in parsed:
         kb.press(k)
     for k in reversed(parsed):

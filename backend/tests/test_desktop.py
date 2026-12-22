@@ -368,3 +368,18 @@ def test_with_a_console_nothing_is_redirected(tmp_path):
     from jarvis import desktop_app
 
     assert desktop_app.console_to_log(tmp_path / "desktop.log") is False and not (tmp_path / "desktop.log").exists()
+
+
+def test_moving_the_mouse_stops_jarvis_but_not_the_owners_own_spoken_keys(monkeypatch):
+    from types import SimpleNamespace
+
+    spots = iter([(0, 0), (0, 0), (0, 0), (90, 90)])
+    monkeypatch.setattr(desktop, "_pointer", lambda: next(spots))
+    monkeypatch.setattr(desktop, "_halted_until", 0.0)
+    agent = SimpleNamespace(actor="chat")
+    desktop.hands_off(agent)  # still mouse: carry on
+    with pytest.raises(desktop.SecurityError):
+        desktop.hands_off(agent)  # moving
+    with pytest.raises(desktop.SecurityError):
+        desktop.hands_off(agent)  # and it stays stopped, without looking again
+    desktop.hands_off(SimpleNamespace(actor="voice"))
