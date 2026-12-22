@@ -103,7 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "${GITHUB_REF_NAME}" == *"-rollback-test" ]]; then
+          if [[ "${GITHUB_REF_NAME}" == *"-rollback-test" || "${GITHUB_REF_NAME}" == *"-e2e" ]]; then
             gh release create "${GITHUB_REF_NAME}" release-assets/* \
               --title "JARVIS ${GITHUB_REF_NAME}" \
               --prerelease --generate-notes
