@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from .agents import AGENTS
 from .app import Jarvis
 from .automation import daily_summary
+from .external_workers.health import worker_health_snapshot
 from .knowledge import search_conversations
 from .security import Level, SecurityError
 from .tools import coding, everyday, files, system
@@ -142,6 +143,11 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     @app.get("/api/status")
     async def status():
         return status_payload()
+
+    @app.get("/api/workers/health")
+    async def workers_health():
+        """Read-only installed-runtime and host-readiness checks; never dispatches a worker."""
+        return await asyncio.to_thread(worker_health_snapshot)
 
     @app.post("/api/ui/listen")
     async def ui_listen():
