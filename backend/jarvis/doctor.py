@@ -164,6 +164,13 @@ async def diagnose(app, online: bool = True) -> list[dict]:
     else:
         out.append(_r("Speech", OK, "replies are spoken with the browser's voices (Edge/Chrome)"))
     out.append(_listener_check(app))
+    out.append(_owner_voice_check(app))
+    try:
+        import psutil
+
+        out.append(_memory_check(psutil.virtual_memory().available))
+    except ImportError:
+        pass
     if s.image_provider != "none":
         try:
             import httpx
@@ -204,6 +211,18 @@ async def diagnose(app, online: bool = True) -> list[dict]:
         except Exception as e:
             out.append(_r("Web search", WARN, f"unreachable: {str(e)[:140]}", "Web research needs internet access to DuckDuckGo or Wikipedia."))
     return out
+
+
+def _owner_voice_check(app) -> dict:
+    mode = app.db.get_setting("voice", {}).get("owner_voice", "watch")
+    if (app.settings.data_dir / "wake-personal" / "voiceprint.npy").is_file():
+        return _r("Owner's voice", OK, f"voiceprint made; setting: {mode}")
+    return _r("Owner's voice", WARN, "no voiceprint yet, so anyone's voice is accepted", "Say 'learn my voice'.")
+
+
+def _memory_check(free_bytes: int) -> dict:
+    gb = free_bytes / 2**30
+    return _r("Free memory", OK if gb >= 2 else WARN, f"{gb:.1f} GB free", "Close heavy apps: the local model and speech need about 2 GB or more.")
 
 
 def _listener_check(app) -> dict:

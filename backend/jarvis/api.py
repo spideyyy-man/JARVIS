@@ -667,6 +667,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             lang = body.voice.get("language")
             if lang is not None and not (lang in ("", "auto") or (isinstance(lang, str) and re.fullmatch(r"[a-z]{2,3}(-[A-Z]{2})?", lang))):
                 raise ValueError("language must be 'auto' (English + Tamil, follows the user), a speech language code like 'ta-IN', or empty for the browser default")
+            if body.voice.get("owner_voice", "watch") not in ("watch", "approvals", "always"):
+                raise HTTPException(400, "owner_voice must be watch, approvals or always")
             j.db.set_setting("voice", {**j.db.get_setting("voice", {}), **{k: v for k, v in body.voice.items() if k in allowed}})
             if "local_tts" in body.voice:
                 j.voice.set_engine()

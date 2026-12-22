@@ -412,6 +412,18 @@ def main(argv: list[str] | None = None) -> int:
             threading.Thread(target=window_watchdog, args=(jarvis, profile), daemon=True, name="jarvis-window-watchdog").start()
     if platform.system() == "Windows":
         threading.Thread(target=hotkey_loop, args=(lambda: talk(jarvis), lambda: push_to_talk_start(jarvis), lambda: push_to_talk_stop(jarvis)), daemon=True, name="jarvis-hotkey").start()
+    def panic() -> None:  # Esc Esc, on the keyboard thread
+        from .tools import desktop
+
+        desktop.halt()
+        loop = jarvis.voice.loop
+        if loop and not loop.is_closed():
+            loop.call_soon_threadsafe(jarvis.voice.stop_all)
+
+    if platform.system() == "Windows":
+        from .tools import desktop
+
+        desktop.watch_escape(panic)
     overlay = None if args.no_overlay else start_overlay()
 
     def quit_() -> None:

@@ -96,7 +96,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "A setting or change no tool covers: web_search how to do it on Windows if you do not know, then run_script.",
               ["list_dir", "read_file", "file_info", "search_files", "recent_files", "organize_folder_plan", "organize_folder", "write_file", "create_directory",
                "move_path", "copy_path", "delete_path", "list_trash", "restore_from_trash", "open_application", "list_installed_apps", "dev_environment", "disk_usage",
-               "clipboard_read", "clipboard_write", "active_window", "list_windows", "focus_window", "system_control", "screen_read", "click_text", "mouse_click", "type_text", "press_keys", "wait_for_text", "mouse_scroll",
+               "clipboard_read", "clipboard_write", "active_window", "list_windows", "focus_window", "system_control", "screen_read", "screen_controls", "click_text", "mouse_click", "type_text", "press_keys", "wait_for_text", "mouse_scroll",
                "browser_open", "browser_read", "browser_tabs", "browser_switch_tab", "browser_click", "browser_fill", "browser_close", "windows_setting", "run_script", "web_search", "shared_memory_search", "shared_memory_propose"]),
     AgentSpec("knowledge", "Knowledge Agent", "Indexes documents and answers from them with citations; searches notes and past conversations",
               "You are JARVIS's knowledge agent. Answer from the user's indexed material using kb_search, citing passages as [n] with a "

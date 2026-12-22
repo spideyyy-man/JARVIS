@@ -617,6 +617,9 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   `THRESHOLD` 0.35 is not calibrated: read the logged scores from the voice test before switching it on. "Stop" /
   "Jarvis" over a running task halts mouse and keyboard (`desktop.halt`). Clicks and typing report `screen_changed`
   when screen access is on. Not tried with real speech.
+  Also: `click_text` matches Windows accessibility names first (`uia.py`, icon buttons; READ tool `screen_controls`),
+  clicking/typing take `expect` (`expected_appeared`), an unrecognised voice runs nothing unasked (`UNVERIFIED_VOICE`,
+  trusted tools included), Esc twice stops everything, and the doctor reports the voiceprint and free memory.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old

@@ -1431,6 +1431,12 @@ class VoiceService:
         desktop.halt()  # the stop button stops actions as well as speech
         return talking
 
+    def stop_all(self) -> None:
+        """Stop talking, typing and every answer being worked out."""
+        self.stop_speaking()
+        for cid in list(self.app._chat_tasks):
+            self.app.cancel(cid)
+
     def listen_now(self) -> bool:
         if not (self.listener and self.listener.running()):
             return False
@@ -1598,7 +1604,28 @@ class VoiceService:
             return "I can't tell that was you. Say yes in a longer sentence, or approve it on screen."
         return "ignored" if mode == "always" else ""
 
+    def _voice_match(self, info: dict) -> bool | None:
+        """With the voice setting on and a voiceprint made: True / False (someone else) / None (too short to tell).
+        Always True when the check is off."""
+        from .owner_voice import THRESHOLD
+
+        mode = self.app.db.get_setting("voice", {}).get("owner_voice", "watch")
+        if mode not in ("approvals", "always") or not info.get("voice_checked"):
+            return True
+        score = info.get("owner_score")
+        return None if score is None else score >= THRESHOLD
+
     async def handle(self, text: str, lang: str, info: dict | None = None) -> dict:
+        """A spoken request (see _handle). When it was not recognised as the owner, nothing it leads to runs unasked."""
+        from .tools.registry import UNVERIFIED_VOICE
+
+        token = UNVERIFIED_VOICE.set(self._voice_match(info or {}) is not True)
+        try:
+            return await self._handle(text, lang, info)
+        finally:
+            UNVERIFIED_VOICE.reset(token)
+
+    async def _handle(self, text: str, lang: str, info: dict | None = None) -> dict:
         """A spoken request: announce it (the window shows it), run it, and say the reply as it streams in."""
         from .app import AFFIRM, AFFIRM_ALL, STOP
         from .db import new_id
@@ -1615,11 +1642,19 @@ class VoiceService:
             return {"text": refusal, "refused": True}
         if STOP.match(text):
             desktop.halt()
+            self.hands.until = 0.0  # "stop" also ends dictation
             self.stop_speaking()
             if self.conversation:
                 self.app.cancel(self.conversation)
             if not self.app.db.query("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"):
                 return {"text": "", "stopped": True}  # with something waiting, "stop" also denies it (the chat turn below)
+
+        # spoken keys run without approval, so a voice that is clearly someone else's may not use them
+        # sending (Enter) and dictation need the owner's voice to be recognised, not merely not ruled out
+        match = self._voice_match(info or {})
+        risky = text.strip().lower().rstrip(".!") in ("press enter", "start dictation", "start typing", "take dictation")
+        if (match is False or (match is None and risky)) and self.hands.wants(text):
+            return {"text": "ignored", "refused": True}
 
         was_dictating = self.hands.dictating()
         try:
@@ -1643,6 +1678,7 @@ class VoiceService:
             self.conversation = new_id("c_")
         self.last_used = now
         cid = self.conversation
+        self._hushed.discard(cid)  # an earlier stop must not silence this new request
         server_speaks = self.speaks(lang)
         self.app.bus.emit("voice.heard", conversation_id=cid, text=text, language=lang, server_speaks=server_speaks, **(info or {}))
         if not server_speaks:

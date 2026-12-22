@@ -272,6 +272,7 @@ TOOL_HINTS = {
     "search_files": "find locate where look for file document photo spreadsheet pdf lost missing",
     "read_file": "open show contents text inside",
     "organize_folder_plan": "tidy clean up sort messy downloads desktop",
+    "screen_controls": "icon icons button buttons menu toolbar unlabelled controls",
     "screen_read": "see look at screen display window error dialog message showing visible",
     "click_text": "press tap button link menu select choose",
     # not "write": "write me a poem" put this tool first and a 3B model then typed into whatever window had focus

@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import json
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -102,6 +103,14 @@ class ToolRegistry:
         return [self._tools[n] for n in names if n in self._tools]
 
 
+# True while running a spoken request that was not recognised as the owner: nothing runs without asking then
+UNVERIFIED_VOICE: ContextVar[bool] = ContextVar("unverified_voice", default=False)
+
+
+SENDS_OUT = {"open_url", "browser_open", "browser_fill", "play_music"}  # CONFIRM tools whose arguments leave the computer
+HANDS = {"type_text", "press_keys", "click_text", "mouse_click", "mouse_scroll"}  # their threads outlive a cancelled await
+
+
 class ToolExecutor:
     GRANT_SECONDS = 30 * 60
     UNTRUSTED_WINDOW = 10 * 60
@@ -160,6 +169,10 @@ class ToolExecutor:
             if reason is None:
                 return await self._run(tool, args, ctx, actor, decision="auto-read")
             return self._queue(tool, args, ctx, actor, reason=reason)
+        if UNVERIFIED_VOICE.get():
+            return self._queue(tool, args, ctx, actor, reason="I couldn't confirm that was your voice.")
+        if name in SENDS_OUT and (leak := outbound_leak(args, self.app.db.get_setting("profile", {}), bool(self.recent_untrusted(ctx.conversation_id)))):
+            return self._queue(tool, args, ctx, actor, reason=f"Check before it goes out: {leak}.")
         if tool.trust_eligible and name in self.trusted_tools():
             return await self._run(tool, args, ctx, actor, decision="trusted-allowlist")
         if tool.grantable and self.has_grant(ctx.conversation_id, name):
@@ -236,6 +249,10 @@ class ToolExecutor:
                 raise SecurityError(f"'{ap['tool']}' must be approved every time; it cannot be approved for a whole task")
             self.app.db.insert("grants", {"id": new_id("g_"), "conversation_id": ap["conversation_id"], "tool": ap["tool"], "expires": time.time() + self.GRANT_SECONDS, "created": time.time()})
             self.app.audit.record(actor=by, tool=ap["tool"], level="confirm", decision="task-grant-created", args={"conversation": ap["conversation_id"], "minutes": self.GRANT_SECONDS // 60}, outcome="ok")
+        return await asyncio.shield(asyncio.ensure_future(self._finish_decision(ap, tool, approve, by)))
+
+    async def _finish_decision(self, ap: dict, tool: Tool | None, approve: bool, by: str) -> dict:
+        approval_id = ap["id"]
         ctx = ToolContext(self.app, agent=ap["agent"], actor="approved-by-user", task_id=ap["task_id"],
                           conversation_id=ap["conversation_id"], origin=ap["origin"] or {})
         if not approve or tool is None:
@@ -250,6 +267,13 @@ class ToolExecutor:
         await self.app.on_approval_decided(ap, result)
         return ap
 
+    @staticmethod
+    def _halt_hands(tool: Tool) -> None:
+        if tool.name in HANDS:
+            from . import desktop
+
+            desktop.halt(reason="the request was cancelled or took too long")
+
     async def _run(self, tool: Tool, args: dict, ctx: ToolContext, actor: str, *, decision: str) -> ToolResult:
         try:
             if inspect.iscoroutinefunction(tool.handler):
@@ -260,7 +284,11 @@ class ToolExecutor:
             outcome, detail = "ok", ""
             if tool.untrusted_output and ctx.conversation_id:
                 self._untrusted.setdefault(ctx.conversation_id, []).append((time.time(), tool.name))
+        except asyncio.CancelledError:
+            self._halt_hands(tool)
+            raise
         except asyncio.TimeoutError:
+            self._halt_hands(tool)
             result, outcome, detail = ToolResult(False, error=f"{tool.name} timed out after {tool.timeout:.0f}s"), "timeout", ""
         except SecurityError as e:
             result, outcome, detail = ToolResult(False, error=f"Blocked by security policy: {e}"), "blocked", str(e)

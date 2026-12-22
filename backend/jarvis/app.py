@@ -24,8 +24,9 @@ from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_cont
 from .security import AuditLog, PathGuard, looks_secret
 from .connector import ConnectorHub
 from .capabilities import CapabilityManager
+from . import uia
 from .tools import browser, capability, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
-from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
+from .tools.registry import ToolExecutor, ToolRegistry, ToolResult, UNVERIFIED_VOICE
 from .translate import NLLB, Translator, language_of
 from .voice import build_voice
 from .workspace import WorkspaceWatcher
@@ -75,6 +76,7 @@ class Jarvis:
         self.http_transport = None  # injectable for tests
         self.mail_factory = None  # injectable for tests: (kind, config) -> IMAP/SMTP connection
         self.capture_screen = desktop.capture_screen  # injectable for tests
+        self.ui_controls = uia.read_controls  # likewise
         self.perception = PerceptionEngine()
         self.perception_sampler = PerceptionSampler(
             self.perception,
@@ -328,12 +330,17 @@ class Jarvis:
             return self._finish(conversation_id, self.browser_access(), {"provider": "policy", "connector_status": True})
         if actor == "chat" and SETUP_CONNECTOR.search(text):
             return self._finish(conversation_id, self.setup_connector(), {"provider": "policy", "connector_setup": True})
+        if actor == "chat" and LEARN_VOICE.search(text) and UNVERIFIED_VOICE.get():
+            # someone else must not be able to add their voice to the owner's
+            return self._finish(conversation_id, "I couldn't confirm that was you. Use Settings, then Learn my voice.", {"provider": "policy"})
         if actor == "chat" and LEARN_VOICE.search(text):
             # "learn my voice": only the user's own words start a recording session (never a tool or a web page)
             lang = "ta" if re.search(r"[஀-௿]", text) else "en"
             return self._finish(conversation_id, self.voice.enroll(lang), {"provider": "policy", "enroll": True})
-        if actor == "chat" and (AFFIRM.match(text) or DENY.match(text)):
+        if actor == "chat" and (AFFIRM.match(text) or DENY.match(text) or STOP.match(text)):
             pending = self.db.query("SELECT * FROM approvals WHERE status='pending' AND conversation_id=? ORDER BY created", (conversation_id,))
+            if len(pending) == 1 and source == "voice" and AFFIRM.match(text) and time.time() - pending[0]["created"] > 600:
+                return self._finish(conversation_id, "That request is over ten minutes old. Please approve it on screen.", {"provider": "policy"})
             if len(pending) == 1:
                 ap = await self.executor.decide(pending[0]["id"], bool(AFFIRM.match(text)))
                 reply = {"executed": "Approved and done.", "failed": f"Approved, but it failed: {ap['result']}", "denied": "Understood - cancelled. Nothing was changed."}[ap["status"]]

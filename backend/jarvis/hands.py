@@ -35,9 +35,18 @@ class Hands:
     def dictating(self) -> bool:
         return time.time() < self.until
 
+    @staticmethod
+    def _plain(text: str) -> str:
+        return re.sub(r"^(?:jarvis\W+)?(?:please )?|[.!?,]+$", "", text.strip().lower()).strip()
+
+    def wants(self, text: str) -> bool:
+        """Would act() treat this as typing or a key?"""
+        said = self._plain(text)
+        return self.dictating() or said in COMMANDS or bool(START.fullmatch(said))
+
     def act(self, text: str) -> str | None:
         """None: not a keyboard request. "": done. Anything else: say it to the user."""
-        said = re.sub(r"^(?:jarvis\W+)?(?:please )?|[.!?,]+$", "", text.strip().lower()).strip()
+        said = self._plain(text)
         on = self.dictating()
         if on and STOP.fullmatch(said):
             self.until = 0.0
