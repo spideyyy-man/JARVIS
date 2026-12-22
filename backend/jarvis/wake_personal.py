@@ -230,19 +230,25 @@ class PersonalWake:
         """Train on the saved positives against `negatives` (room speech, ordinary requests) and, when given, the
         general speech/noise windows in `general`. Saves and loads the model; returns a report. Raises ValueError
         when there are too few positives."""
-        clips = [load_wav(p) for p in self.positives()]
+        positive_paths = self.positives()
+        clips = [load_wav(p) for p in positive_paths]
         if len(clips) < MIN_POSITIVES:
             raise ValueError(f"need at least {MIN_POSITIVES} recordings of 'Jarvis', have {len(clips)}")
         t0 = time.time()
         rng = np.random.default_rng(seed)
         feat = Featurizer()
-        noises = [n for n in negatives if len(n) >= RATE // 2]
-        # hold out every 4th positive clip and every 4th negative clip to choose the threshold honestly
-        held_pos = [c for i, c in enumerate(clips) if i % 4 == 3] or clips[-1:]
-        train_pos = [c for i, c in enumerate(clips) if i % 4 != 3] or clips
+        # Hold out every 4th positive and negative clip. Held-out negatives must never be
+        # mixed into positive augmentation: doing so leaks validation audio into training.
+        held_indices = [i for i in range(len(clips)) if i % 4 == 3]
+        train_indices = [i for i in range(len(clips)) if i % 4 != 3]
+        if not held_indices:
+            held_indices, train_indices = [len(clips) - 1], list(range(len(clips) - 1))
+        held_pos = [clips[i] for i in held_indices]
+        train_pos = [clips[i] for i in train_indices] or clips
+        held_paths = [positive_paths[i] for i in held_indices]
         held_neg = [n for i, n in enumerate(negatives) if i % 4 == 3]
-        train_neg = [n for i, n in enumerate(negatives) if i % 4 != 3]
-        xp = np.concatenate([positive_windows(feat, a) for c in train_pos for a in augment(c, noises, rng)])
+        train_neg = [n for i, n in enumerate(negatives) if i % 4 != 3 and len(n) >= RATE // 2]
+        xp = np.concatenate([positive_windows(feat, a) for c in train_pos for a in augment(c, train_neg, rng)])
         hard = [h for c in train_pos for h in hard_negatives(c)]
         xn = np.concatenate([feat.windows(n) for n in train_neg + hard] or [np.zeros((0, WINDOW * 96), np.float32)])
         xg = general_windows(general, 25000, seed, (0.0, 0.7)) if general and Path(general).is_file() else np.zeros((0, WINDOW * 96), np.float32)
@@ -267,10 +273,17 @@ class PersonalWake:
             threshold = min(threshold + 0.5 * (min(pos_held) - 0.02 - threshold), 0.99)  # halfway into the safe gap
         threshold = min(threshold, 0.99)
         caught = sum(p >= threshold for p in pos_held)
+        live_scores = [score for path, score in zip(held_paths, pos_held) if path.name.startswith("call-")]
+        enrol_scores = [score for path, score in zip(held_paths, pos_held) if path.name.startswith("enroll-")]
+        live_caught = sum(p >= threshold for p in live_scores)
         report = {"trained_at": time.strftime("%Y-%m-%d %H:%M"), "positives": len(clips), "negative_clips": len(negatives),
                   "positive_windows": int(len(xp)), "negative_windows": int(len(xn)), "general_windows": int(len(xg)),
-                  "threshold": round(threshold, 3), "held_out_calls_caught": f"{caught}/{len(pos_held)}",
-                  "held_out_call_scores": [round(p, 3) for p in pos_held], "worst_room_speech_score": round(worst_room, 3),
+                  "threshold": round(threshold, 3), "held_out_positive_clips_caught": f"{caught}/{len(pos_held)}",
+                  "held_out_live_calls_caught": f"{live_caught}/{len(live_scores)}",
+                  "held_out_enrolment_clips": len(enrol_scores),
+                  "held_out_positive_scores": [round(p, 3) for p in pos_held],
+                  "held_out_live_call_scores": [round(p, 3) for p in live_scores],
+                  "worst_room_speech_score": round(worst_room, 3),
                   "worst_general_score": round(worst_general, 3), "seconds": round(time.time() - t0, 1)}
         self.folder.mkdir(parents=True, exist_ok=True)
         np.savez(self.model_path, w=w, b=np.float32(b), mean=mean, std=std, threshold=np.float32(threshold))
