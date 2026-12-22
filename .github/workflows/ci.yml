@@ -58,4 +58,15 @@ jobs:
           if ($errors.Count -gt 0) {
             $errors | Format-List
             throw "PowerShell syntax validation failed."
-          }
+          }      - name: Verify junction removal never deletes its target
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP "jarvis-junction-target"
+          $junction = Join-Path $env:RUNNER_TEMP "jarvis-junction-link"
+          New-Item -ItemType Directory -Path $target | Out-Null
+          Set-Content -LiteralPath (Join-Path $target "sentinel.txt") -Value "preserve"
+          New-Item -ItemType Junction -Path $junction -Target $target | Out-Null
+          & $env:ComSpec /d /c ('rmdir "' + $junction + '"')
+          if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $junction)) { throw "Junction removal failed." }
+          if ((Get-Content -LiteralPath (Join-Path $target "sentinel.txt") -Raw).Trim() -ne "preserve") { throw "Junction removal deleted its target." }
+          Remove-Item -LiteralPath $target -Recurse -Force
