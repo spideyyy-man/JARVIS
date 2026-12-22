@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import httpx
 import json
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -217,7 +218,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "pending_approvals": j.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
                 "voice": {"stt": j.settings.stt_provider, "tts": j.settings.tts_provider, "wake_word": j.settings.wake_word, **j.db.get_setting("voice", {})},
                 "perception": j.perception_sampler.status(),
-                "model_warm": j.model_warm, "version": "0.1.2", "time": time.time()}
+                "model_warm": j.model_warm, "version": "0.1.3", "time": time.time()}
 
     @app.get("/api/status")
     async def status():
@@ -1001,14 +1002,28 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         try:
             response = await asyncio.to_thread(
                 httpx.get,
-                "https://api.github.com/repos/spideyyy-man/JARVIS/releases/latest",
+                "https://api.github.com/repos/spideyyy-man/JARVIS/releases?per_page=20",
                 headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-Update-Notifier"},
                 timeout=8.0,
             )
             response.raise_for_status()
-            latest = str(response.json().get("tag_name", "")).strip()
+            releases = response.json()
+            if not isinstance(releases, list):
+                raise ValueError("GitHub releases response is not a list")
+            include_prerelease = os.environ.get("JARVIS_UPDATE_INCLUDE_PRERELEASE", "").strip().lower() in {"1", "true", "yes"}
+            latest_release = next(
+                (
+                    item for item in releases
+                    if isinstance(item, dict)
+                    and str(item.get("tag_name", "")).strip()
+                    and not bool(item.get("draft"))
+                    and (include_prerelease or not bool(item.get("prerelease")))
+                ),
+                None,
+            )
+            latest = str(latest_release.get("tag_name", "")).strip() if latest_release else ""
             if not latest:
-                raise ValueError("GitHub latest release has no tag name")
+                return {"available": False, "installed": installed, "latest": None}
         except (httpx.HTTPError, ValueError, TypeError):
             return {"available": False, "installed": installed, "latest": None}
         available = bool(installed and installed != "unknown" and latest != installed)
