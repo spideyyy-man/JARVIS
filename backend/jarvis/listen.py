@@ -735,6 +735,8 @@ class LocalListener:
         self._whisper_ready.set()
         if not self.owner.ready():  # enrolled before voiceprints existed: make one from the same recordings
             self.make_voiceprint()
+        if self.owner.ready():  # load the speaker model here, not while the microphone loop is listening
+            self.owner.score(__import__("numpy").zeros(RATE * 2, "float32"))
 
     def _model(self, size: str):
         from faster_whisper import WhisperModel
