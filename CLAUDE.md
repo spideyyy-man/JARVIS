@@ -605,6 +605,12 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   "scroll down", "copy", "paste", "switch window" act at once, without approval - they are the owner's own words, never a
   tool's or model's - and need `desktop_control`. Offline listener only, English phrases. Not tried with a real microphone.
   Known risk: other voices heard during dictation are typed too.
+- **Look** (2026-12-23; the owner called the ringed puck and the glowing dashboard poor): the floating icon is a dark
+  capsule with five bars (`orb.py`); click talks or stops speech, right-click is a menu, a caption shows what it is doing
+  and failures, and it is kept on screen (a saved position had left half of it off the edge). The window follows Windows'
+  light/dark theme with variables in `theme.css`; no glows, gradients, all-caps labels or ring gauges. The bars are also
+  the window's voice mark. Moving the mouse stops JARVIS's mouse/keyboard actions for 30 s (`desktop.hands_off`; not for
+  the owner's spoken keys). Not yet seen on the owner's screen.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old
