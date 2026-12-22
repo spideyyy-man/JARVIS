@@ -45,10 +45,23 @@ function Integrity-Aggregate($Records) {
 function Get-IntegritySnapshot {
     $envRecord = Integrity-Record (Join-Path $InstallRoot ".env") ".env"
     $dbRecords = @()
-    if (Test-Path -LiteralPath $Data -PathType Container) {
-        foreach ($file in @(Get-ChildItem -LiteralPath $Data -File -Force | Where-Object { $_.Name -like "jarvis.db*" } | Sort-Object Name)) {
-            $dbRecords += Integrity-Record $file.FullName ("database/" + $file.Name)
+    $dbPath = Join-Path $Data "jarvis.db"
+    if (Test-Path -LiteralPath $dbPath -PathType Leaf) {
+        $python = Join-Path $Runtime "Scripts\python.exe"
+        if (-not (Test-Path -LiteralPath $python)) { $python = Join-Path $InstallRoot "backend\.venv\Scripts\python.exe" }
+        if (-not (Test-Path -LiteralPath $python)) { throw "Cannot snapshot SQLite database: Python runtime not found." }
+        $snapshotPath = Join-Path $Staging ("integrity-db-" + [guid]::NewGuid().ToString("N") + ".sqlite")
+        try {
+            & $python (Join-Path $PSScriptRoot "sqlite-snapshot.py") $dbPath $snapshotPath
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $snapshotPath -PathType Leaf)) {
+                throw "Could not create a consistent SQLite online backup for integrity verification."
+            }
+            $dbRecords += Integrity-Record $snapshotPath "database/jarvis.db"
+        } finally {
+            Remove-Item -LiteralPath $snapshotPath -Force -ErrorAction SilentlyContinue
         }
+    } else {
+        $dbRecords += Integrity-Record $dbPath "database/jarvis.db"
     }
     $cacheRecords = @(Integrity-Tree (Join-Path $Data "model-cache") "model-cache/")
     return [ordered]@{ env=$envRecord; database=$dbRecords; database_aggregate_sha256=(Integrity-Aggregate $dbRecords); model_cache=$cacheRecords; model_cache_aggregate_sha256=(Integrity-Aggregate $cacheRecords) }
@@ -215,7 +228,7 @@ try {
     }
     $rootWindowsScripts = Join-Path $InstallRoot "scripts\windows"
     New-Item -ItemType Directory -Force -Path $rootWindowsScripts | Out-Null
-    foreach ($name in @("update.ps1","junction.ps1")) {
+    foreach ($name in @("update.ps1","junction.ps1","sqlite-snapshot.py")) {
         $source = Join-Path $Current ("scripts\windows\" + $name)
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $rootWindowsScripts $name) -Force
