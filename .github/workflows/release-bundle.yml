@@ -103,6 +103,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "JARVIS ${GITHUB_REF_NAME}" \
-            --generate-notes
+          if [[ "${GITHUB_REF_NAME}" == *"-rollback-test" ]]; then
+            gh release create "${GITHUB_REF_NAME}" release-assets/* \
+              --title "JARVIS ${GITHUB_REF_NAME}" \
+              --prerelease --generate-notes
+          else
+            gh release create "${GITHUB_REF_NAME}" release-assets/* \
+              --title "JARVIS ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
