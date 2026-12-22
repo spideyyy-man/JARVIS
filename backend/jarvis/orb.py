@@ -3,7 +3,7 @@
 Design (2026-12-23; the owner: the ringed puck was "very worst"): one solid capsule with a fine light edge, readable on
 dark and light desktops. No glow. The five bars carry the state by their motion: dots with one slow swell while waiting,
 tall and uneven while listening or speaking, a travelling wave while thinking, a stepping bar while working. JARVIS is
-white, and ultramarine while it hears you (the bars then follow the microphone); red is an error, grey is off, an amber edge and badge means an action waits for approval. Other colours belong to
+white (while it hears you the bars follow the microphone); red is an error, grey is off, an amber edge and badge means an action waits for approval. Other colours belong to
 the projects: at rest each dot takes a project's colour, and bobs while that project's AIs are working.
 
 `render(state)` is pure (unit-tested); `LayeredWindow` only presents a finished frame.
@@ -22,9 +22,8 @@ BARS = 5
 BAR_W, BAR_GAP, BAR_MAX = 4.6, 9.0, 20.0
 
 WHITE = (236, 239, 246)
-HEAR = (150, 164, 255)  # "I am hearing you": told apart from speaking at a glance, not only by motion
-COLORS = {"idle": WHITE, "waiting": WHITE, "listening": HEAR, "recording": HEAR, "transcribing": WHITE, "thinking": WHITE,
-          "executing": WHITE, "speaking": WHITE, "following": HEAR,  # following = conversation mode (no wake word needed)
+COLORS = {"idle": WHITE, "waiting": WHITE, "listening": WHITE, "recording": WHITE, "transcribing": WHITE, "thinking": WHITE,
+          "executing": WHITE, "speaking": WHITE, "following": WHITE,  # following = conversation mode (no wake word needed)
           "error": (248, 113, 113), "offline": (100, 107, 122), "loading": (156, 163, 178)}
 AMBER = (245, 158, 11)
 FACE, EDGE = (27, 30, 39), (203, 209, 225)
