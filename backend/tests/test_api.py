@@ -152,7 +152,7 @@ def test_update_check_notifies_once_for_a_new_stable_release(client, monkeypatch
             return None
 
         def json(self):
-            return {"tag_name": "v0.1.2"}
+            return [{"tag_name": "v0.1.2", "prerelease": False, "draft": False}]
 
     monkeypatch.setattr(api_module.httpx, "get", lambda *args, **kwargs: FakeResponse())
     first = client.get("/api/updates/check", headers=client.auth_headers)
@@ -163,3 +163,45 @@ def test_update_check_notifies_once_for_a_new_stable_release(client, monkeypatch
     notes = client.get("/api/notifications", headers=client.auth_headers).json()
     matching = [n for n in notes if n["title"] == "JARVIS update available: v0.1.2"]
     assert len(matching) == 1
+
+
+
+def test_update_check_can_include_prerelease_for_explicit_e2e_channel(client, monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                {"tag_name": "v0.1.3-notification-e2e", "prerelease": True, "draft": False},
+                {"tag_name": "v0.1.2", "prerelease": False, "draft": False},
+            ]
+
+    monkeypatch.setenv("JARVIS_UPDATE_INCLUDE_PRERELEASE", "1")
+    monkeypatch.setattr(api_module.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = client.get("/api/updates/check", headers=client.auth_headers)
+    assert result.status_code == 200
+    assert result.json()["available"] is True
+    assert result.json()["latest"] == "v0.1.3-notification-e2e"
+    notes = client.get("/api/notifications", headers=client.auth_headers).json()
+    matching = [n for n in notes if n["title"] == "JARVIS update available: v0.1.3-notification-e2e"]
+    assert len(matching) == 1
+
+
+def test_update_check_ignores_prereleases_by_default(client, monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                {"tag_name": "v0.1.3-notification-e2e", "prerelease": True, "draft": False},
+                {"tag_name": "v0.1.2", "prerelease": False, "draft": False},
+            ]
+
+    monkeypatch.delenv("JARVIS_UPDATE_INCLUDE_PRERELEASE", raising=False)
+    monkeypatch.setattr(api_module.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    result = client.get("/api/updates/check", headers=client.auth_headers)
+    assert result.status_code == 200
+    assert result.json()["latest"] == "v0.1.2"
+    assert result.json()["available"] is True
