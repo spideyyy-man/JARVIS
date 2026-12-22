@@ -62,3 +62,9 @@ jobs:
       - name: Verify bounded junction removal and timeout behavior
         shell: pwsh
         run: ./scripts/windows/tests/test-junction-removal.ps1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Verify SQLite online snapshot while the database is open
+        shell: pwsh
+        run: python scripts/windows/tests/test-sqlite-snapshot.py
