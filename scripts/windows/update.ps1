@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$CheckOnly,[string]$InstallRoot = "")
+param([switch]$CheckOnly,[string]$InstallRoot = "",[string]$ReleaseTag = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $Api = "https://api.github.com/repos/spideyyy-man/JARVIS"
@@ -21,6 +21,40 @@ function Current-Ref {
 function Copy-Tree([string]$Source,[string]$Destination,[string[]]$Extra=@()) {
     & robocopy $Source $Destination /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS @Extra | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copy failed (robocopy $LASTEXITCODE): $Source" }
+}
+function Integrity-Record([string]$Path,[string]$Relative) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [ordered]@{ relative=$Relative; exists=$false; length=0; sha256=$null } }
+    $item = Get-Item -LiteralPath $Path -Force
+    return [ordered]@{ relative=$Relative; exists=$true; length=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+function Integrity-Tree([string]$Path,[string]$Prefix) {
+    $records = @()
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $records }
+    foreach ($file in @(Get-ChildItem -LiteralPath $Path -File -Recurse -Force | Sort-Object FullName)) {
+        $relative = $file.FullName.Substring($Path.TrimEnd([char]92,[char]47).Length).TrimStart([char]92,[char]47)
+        $records += Integrity-Record $file.FullName ($Prefix + $relative)
+    }
+    return $records
+}
+function Integrity-Aggregate($Records) {
+    $body = (@($Records | Sort-Object relative | ForEach-Object { "$($_.relative)|$($_.exists)|$($_.length)|$($_.sha256)" }) -join "`n")
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($body))).Replace("-","").ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Get-IntegritySnapshot {
+    $envRecord = Integrity-Record (Join-Path $InstallRoot ".env") ".env"
+    $dbRecords = @()
+    if (Test-Path -LiteralPath $Data -PathType Container) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $Data -File -Force | Where-Object { $_.Name -like "jarvis.db*" } | Sort-Object Name)) {
+            $dbRecords += Integrity-Record $file.FullName ("database/" + $file.Name)
+        }
+    }
+    $cacheRecords = @(Integrity-Tree (Join-Path $Data "model-cache") "model-cache/")
+    return [ordered]@{ env=$envRecord; database=$dbRecords; database_aggregate_sha256=(Integrity-Aggregate $dbRecords); model_cache=$cacheRecords; model_cache_aggregate_sha256=(Integrity-Aggregate $cacheRecords) }
+}
+function Compare-Integrity($Before,$After) {
+    return ($Before.env.sha256 -eq $After.env.sha256 -and (Integrity-Aggregate $Before.database) -eq (Integrity-Aggregate $After.database) -and (Integrity-Aggregate $Before.model_cache) -eq (Integrity-Aggregate $After.model_cache))
 }
 function Jarvis-Pid {
     foreach ($c in @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
@@ -65,7 +99,9 @@ Step "Check latest stable GitHub release"
 $installedRef = Current-Ref
 Write-Host "Installed release: $installedRef"
 try {
-    $release = Invoke-RestMethod "$Api/releases/latest" -Headers @{ "User-Agent"="JARVIS-Windows-Updater" } -TimeoutSec 20
+    $releaseUrl = if ($ReleaseTag) { "$Api/releases/tags/$([uri]::EscapeDataString($ReleaseTag))" } else { "$Api/releases/latest" }
+    $release = Invoke-RestMethod $releaseUrl -Headers @{ "User-Agent"="JARVIS-Windows-Updater" } -TimeoutSec 20
+    if ($release.draft) { throw "The selected GitHub release is still a draft." }
 } catch {
     $code = 0
     if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
@@ -96,6 +132,8 @@ $payload = Join-Path $work "payload"
 $legacy = $null
 $venvBackup = $null
 $deploymentStarted = $false
+$integrityBefore = $null
+$integrityEvidence = $null
 New-Item -ItemType Directory -Force -Path $payload | Out-Null
 try {
     Step "Download and verify release"
@@ -145,6 +183,10 @@ try {
     }
     $deploymentStarted = $true
     Stop-Jarvis
+    Step "Capture protected user-data integrity baseline"
+    $integrityBefore = Get-IntegritySnapshot
+    $evidenceName = "rollback-integrity-" + ($release.tag_name -replace '[^a-zA-Z0-9.-]','_') + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".json"
+    $integrityEvidence = Join-Path $Backups $evidenceName
     $oldVenv = Join-Path $InstallRoot "backend\.venv"
     if (-not (Test-Path (Join-Path $Runtime "Scripts\python.exe")) -and (Test-Path (Join-Path $oldVenv "Scripts\python.exe"))) {
         Move-Item $oldVenv $Runtime
@@ -203,9 +245,21 @@ try {
             if (Test-Path $Current) { Remove-Item $Current -Force }
             New-Item -ItemType Junction -Path $Current -Target $legacy | Out-Null
             if ($venvBackup -and (Test-Path $venvBackup)) { Copy-Tree $venvBackup $Runtime @("/MIR") }
+            $integrityPassed = $null
+            if ($integrityBefore) {
+                Step "Verify .env, database and model-cache integrity before restart"
+                $integrityAfter = Get-IntegritySnapshot
+                $integrityPassed = Compare-Integrity $integrityBefore $integrityAfter
+                $evidence = [ordered]@{ release_tag=$release.tag_name; previous_release=$installedRef; checked_at=(Get-Date).ToUniversalTime().ToString("o"); passed=[bool]$integrityPassed; before=$integrityBefore; after=$integrityAfter }
+                $evidence | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $integrityEvidence -Encoding UTF8
+                Write-Host "Integrity evidence: $integrityEvidence"
+                if ($integrityPassed) { Write-Host "PASS: .env, database and model-cache hashes are unchanged." -ForegroundColor Green }
+                else { Write-Host "FAIL: protected user-data hashes changed; inspect the evidence file." -ForegroundColor Red }
+            }
             $null = Start-Jarvis
             if (Wait-Healthy 60) { Write-Host "Rollback successful; previous JARVIS is healthy." -ForegroundColor Green }
             else { Write-Host "Previous code restored, but health check did not pass." -ForegroundColor Red }
+            if ($integrityPassed -eq $false) { Write-Host "Rollback restored code but user-data integrity verification failed." -ForegroundColor Red }
         } else { Write-Host "No rollback snapshot found. Existing files were not intentionally deleted." -ForegroundColor Red }
       } catch { Write-Host ("ROLLBACK FAILED: " + $_.Exception.Message) -ForegroundColor Red }
     }
