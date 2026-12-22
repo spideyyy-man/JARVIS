@@ -31,7 +31,7 @@ import urllib.request
 
 from .config import load_settings
 from .orb import COLORS as ORB_COLORS
-from .orb import SIZE, LayeredWindow, OrbState, ease_color, render
+from .orb import SIZE, LayeredWindow, OrbState, bar_levels, ease_color, render
 
 ORB = SIZE  # the icon window (the orb itself is smaller; the rest is room for its glow)
 PANEL_W = 272
@@ -203,6 +203,9 @@ def round_window(win: tk.Toplevel, border: str) -> None:
         dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 34, ctypes.byref(color), 4)  # DWMWA_BORDER_COLOR
     except Exception:  # noqa: BLE001 - square corners are fine
         pass
+
+
+FULL_LOUDNESS = 2500  # int16 RMS that fills the bars: the owner's speech measured ~2000-3000 (2026-11-21)
 
 
 class Overlay:
@@ -562,7 +565,7 @@ class Overlay:
             if self.parent_pid and misses and not _alive(self.parent_pid):
                 self.updates.put("quit")
                 return
-            time.sleep(0.5)
+            time.sleep(0.15 if self._state() in ("recording", "listening", "following") else 0.5)  # live bars while hearing
 
     def _state(self) -> str:
         d = self.data
@@ -749,6 +752,11 @@ class Overlay:
         self.orb.t += min(0.2, now - self._last)
         self._last = now
         self.orb.state, self.orb.approval = state, approval
+        heard = (((self.data or {}).get("voice") or {}).get("stats") or {}).get("level")
+        self.orb.level = None if heard is None else min(1.0, heard / FULL_LOUDNESS)
+        self.orb.hover = self._on_orb()
+        target = bar_levels(state, self.orb.t, self.orb.level)
+        self.orb.levels = tuple(a + (b - a) * 0.45 for a, b in zip(self.orb.levels or target, target))
         self.orb.timer = self._nearest_timer()
         self.orb.projects = self._project_colors()
         if self.panel_fade.shown and self.orb.timer is not None:

@@ -659,7 +659,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 raise ValueError("briefing_time must be HH:MM (24-hour) or empty")
             j.db.set_setting("proactive", {"briefing_time": at})
         if body.voice is not None:
-            allowed = {"wake_word", "continuous", "voice_name", "rate", "speak_replies", "pitch", "wake_on_start", "language", "engine", "keep_samples", "local_tts"}
+            allowed = {"wake_word", "continuous", "voice_name", "rate", "speak_replies", "pitch", "wake_on_start", "language", "engine", "keep_samples", "local_tts", "owner_voice"}
             if body.voice.get("local_tts") not in (None, "piper", "kokoro", "windows"):
                 raise ValueError("local_tts must be 'piper', 'kokoro' or 'windows'")
             if body.voice.get("engine") not in (None, "local", "browser"):

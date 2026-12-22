@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Ear, Mic, Plus, SendHorizontal, Square, Volume2, VolumeX } from "lucide-react";
+import { AlertTriangle, Ear, Plus, SendHorizontal, Square, Volume2, VolumeX } from "lucide-react";
 import { api } from "../api";
 import type { AssistantState } from "../api";
 import { errText, setState, usePendingApprovals, useStore, useVoice, voice } from "../store";
@@ -65,13 +65,18 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   return (
     <div className="asst" data-testid="assistant" data-phase={v.phase}>
       <section className="asst-stage" data-testid="voice-stage">
-        <AssistantCore state={state} following={v.local && v.localState === "following"} approval={pending.length > 0} timer={nextTimer} level={getLevel} />
+        {/* the voice mark is the button: press it to talk, press again to stop */}
+        <button type="button" className={`talk ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
+          aria-pressed={v.capturing} aria-label={busy ? "Interrupt and talk" : v.capturing ? "Stop listening" : "Talk"}>
+          <AssistantCore state={state} following={v.local && v.localState === "following"} approval={pending.length > 0} timer={nextTimer} level={getLevel} />
+        </button>
         <div className="asst-caption" data-testid="voice-caption">{CAPTION[state]}</div>
+        {busy && <button type="button" className="btn sm" onClick={() => voice.interrupt()} data-testid="voice-stop"><Square size={12} /> Stop</button>}
         <div className="asst-chips">
           <span className={`badge ${v.wakeMode || v.local ? "cyan" : ""}`} data-testid="wake-indicator" data-wake={v.wakeMode || v.local ? "armed" : "off"}>
             <Ear size={12} /> {v.local ? `say “${wake}” · offline` : v.wakeMode ? `say “${wake}”` : "wake word off"}
           </span>
-          {v.local ? <span className="badge" title="Whisper hears English and Tamil and tells them apart by itself">EN / தமிழ் auto</span> : (
+          {!v.local && (
           <div className="seg" role="group" aria-label="Language">
             {LANGS.map((l) => (
               <button key={l.code} type="button" className={lang === l.code ? "on" : ""} aria-pressed={lang === l.code} onClick={() => void saveVoice({ language: l.code })} data-testid={`lang-${l.code}`}>
@@ -92,13 +97,12 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
         {v.turns.length === 0 && !v.reply && !live && (
           <div className="asst-empty dim">
-            <p>Say <b>“{wake}”</b> or press the mic. Things you can ask:</p>
+            <p>Say <b>“{wake}”</b> or press the bars, then ask, in English or Tamil.</p>
             <div className="asst-try" data-testid="try-chips">
               {TRY.map((t) => (
                 <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>
               ))}
             </div>
-            {v.local && <p>Speak English or Tamil - the offline listener tells them apart. Nothing leaves this computer.</p>}
             {!v.local && lang === "auto" && <p>Auto language: say <b>“Jarvis, Tamil”</b> or <b>“Vanakkam Jarvis”</b> to talk in Tamil, <b>“Jarvis, English”</b> to switch back. Typing in either language switches too.</p>}
           </div>
         )}
@@ -113,16 +117,8 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
         {pending.map((a) => <ApprovalCard key={a.id} approval={a} />)}
       </div>
 
-      <div className="asst-controls">
-        <button type="button" className="btn icon ghost" onClick={() => voice.newSession()} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
-        <button type="button" className={`mic-btn ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
-          aria-pressed={v.capturing} aria-label={busy ? "Interrupt and talk" : v.capturing ? "Stop listening" : "Talk"}>
-          {v.capturing ? <Square size={22} /> : <Mic size={24} />}
-        </button>
-        <button type="button" className="btn icon ghost" onClick={() => voice.interrupt()} disabled={!busy} aria-label="Stop" title="Stop" data-testid="voice-stop"><Square size={14} /></button>
-      </div>
-
       <form className="asst-composer" onSubmit={(e) => { e.preventDefault(); voice.sendText(typed); setTyped(""); }}>
+        <button type="button" className="btn icon ghost" onClick={() => voice.newSession()} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type a request…" aria-label="Type a request" data-testid="voice-typed" />
         <button type="submit" className="btn primary icon" disabled={!typed.trim()} aria-label="Send"><SendHorizontal size={15} /></button>
       </form>

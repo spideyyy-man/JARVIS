@@ -1,9 +1,6 @@
 /* Per-screen layout. Shared primitives live in theme.css / app.css. */
 
 /* ---- Home ---- */
-.home-assistant-top { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
-.home-state { font: 600 20px/1.2 var(--font); text-transform: capitalize; }
-.home-task { font-size: 13px; color: var(--text-2); min-width: 0; }
 .vitals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .vital { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .quick-suggestions { gap: 6px; }
@@ -114,7 +111,6 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); }
 .seg button { border: 0; border-radius: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; padding: 5px 12px; cursor: pointer; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"], .seg button.active, .seg button.primary { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--cyan); }
-.home-task { display: flex; gap: 8px; align-items: baseline; }
 .toggle-row { justify-content: flex-start; }
 .toggle-row > :last-child { text-align: left; }
 .md img { max-width: min(100%, 520px); border-radius: 10px; border: 1px solid var(--line); display: block; margin: 8px 0; }
@@ -142,7 +138,6 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); }
 .asst-msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom-right-radius: 4px; }
 .asst-msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .asst-msg.interim { opacity: 0.7; font-style: italic; }
-.asst-controls { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .asst-composer { display: flex; gap: 8px; }
 .asst-composer .input { flex: 1; min-width: 0; }
 .asst-toggles { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; font-size: 12.5px; color: var(--text-2); }
@@ -173,3 +168,11 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); }
 .gauge .bar { width: 100%; }
 .gauge-value { font: 600 30px/1.1 var(--font); font-variant-numeric: tabular-nums; }
 .gauge-sub { margin-top: 0; text-align: left; }
+
+/* the Assistant's voice mark is its talk button */
+.talk { border: 0; background: none; padding: 0; border-radius: 999px; cursor: pointer; transition: transform 0.15s; }
+.talk:hover:not(:disabled) { transform: scale(1.04); }
+.talk:active:not(:disabled) { transform: scale(0.97); }
+.talk.on .orb { box-shadow: 0 0 0 3px var(--accent); }
+.talk.on .orb i { background: #96a4ff; }
+.talk:disabled { cursor: not-allowed; opacity: 0.5; }

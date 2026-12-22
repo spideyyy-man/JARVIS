@@ -3,7 +3,7 @@
 Design (2026-12-23; the owner: the ringed puck was "very worst"): one solid capsule with a fine light edge, readable on
 dark and light desktops. No glow. The five bars carry the state by their motion: dots with one slow swell while waiting,
 tall and uneven while listening or speaking, a travelling wave while thinking, a stepping bar while working. JARVIS is
-white; red is an error, grey is off, an amber edge and badge means an action waits for approval. Other colours belong to
+white, and ultramarine while it hears you (the bars then follow the microphone); red is an error, grey is off, an amber edge and badge means an action waits for approval. Other colours belong to
 the projects: at rest each dot takes a project's colour, and bobs while that project's AIs are working.
 
 `render(state)` is pure (unit-tested); `LayeredWindow` only presents a finished frame.
@@ -22,8 +22,9 @@ BARS = 5
 BAR_W, BAR_GAP, BAR_MAX = 4.6, 9.0, 20.0
 
 WHITE = (236, 239, 246)
-COLORS = {"idle": WHITE, "waiting": WHITE, "listening": WHITE, "recording": WHITE, "transcribing": WHITE, "thinking": WHITE,
-          "executing": WHITE, "speaking": WHITE, "following": WHITE,  # following = conversation mode (no wake word needed)
+HEAR = (150, 164, 255)  # "I am hearing you": told apart from speaking at a glance, not only by motion
+COLORS = {"idle": WHITE, "waiting": WHITE, "listening": HEAR, "recording": HEAR, "transcribing": WHITE, "thinking": WHITE,
+          "executing": WHITE, "speaking": WHITE, "following": HEAR,  # following = conversation mode (no wake word needed)
           "error": (248, 113, 113), "offline": (100, 107, 122), "loading": (156, 163, 178)}
 AMBER = (245, 158, 11)
 FACE, EDGE = (27, 30, 39), (203, 209, 225)
@@ -39,11 +40,16 @@ class OrbState:
     timer: float | None = None  # fraction of the soonest timer still to go: a line that shrinks as it runs down
     # projects with AIs working on them, as ((r, g, b), total AIs, working AIs): the resting dots take their colours
     projects: tuple = ()
+    level: float | None = None  # microphone loudness 0..1 while hearing
+    hover: bool = False
+    levels: tuple = ()  # bar heights eased by the caller, so a change of state glides; empty = this instant's
 
 
-def bar_levels(state: str, t: float) -> list[float]:
+def bar_levels(state: str, t: float, level: float | None = None) -> list[float]:
     """Height (0 = a dot, 1 = full) of each bar - the icon's whole animation."""
     n = range(BARS)
+    if level is not None and state in ("listening", "recording", "following"):
+        return [0.1 + 0.9 * min(1.0, level) * (0.45 + 0.55 * abs(math.sin(t * 11 + i * 1.9))) for i in n]
     if state in ("listening", "recording", "speaking"):
         speed = 9.0 if state == "speaking" else 6.0
         return [0.15 + 0.85 * abs(math.sin(t * speed + i * 1.9) * math.cos(t * speed * 0.43 + i * 0.7)) for i in n]
@@ -95,7 +101,12 @@ def render(o: OrbState) -> Image.Image:
     col = tuple(int(v) for v in o.color)
     img = _base().copy()
     d = ImageDraw.Draw(img)  # everything below is opaque, or sits on its own layer
-    levels = bar_levels(o.state, t)
+    if o.hover:  # the pointer is on it: the edge lights up, so it reads as something to press
+        layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle(_capsule(s, 0.4), radius=H / 2 * SS, outline=(*EDGE, 200), width=int(1.3 * SS))
+        img.alpha_composite(layer)
+        d = ImageDraw.Draw(img)
+    levels = o.levels or bar_levels(o.state, t, o.level)
     projects = o.projects[:BARS] if o.state in ("waiting", "idle") and not o.approval else ()
     first = (BARS - len(projects)) // 2
     for i, level in enumerate(levels):

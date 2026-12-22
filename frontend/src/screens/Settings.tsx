@@ -234,6 +234,13 @@ export function SettingsScreen() {
                     onBlur={(e) => { if (e.target.value.trim() !== s.proactive.briefing_time) void put({ proactive: { briefing_time: e.target.value.trim() } }, "Briefing time saved."); }} />
                 </label>
                 <div className="row between"><span>Continuous conversation</span><Switch checked={s.voice.continuous} label="Continuous conversation" onChange={(v) => voice({ continuous: v })} /></div>
+                <label className="field"><span>Whose voice JARVIS obeys (needs "Learn my voice" first)</span>
+                  <select className="select" value={s.voice.owner_voice ?? "watch"} onChange={(e) => voice({ owner_voice: e.target.value as VoiceSettings["owner_voice"] })} data-testid="owner-voice">
+                    <option value="watch">Anyone - only record how sure it is that it's you</option>
+                    <option value="approvals">Only I can approve actions by voice</option>
+                    <option value="always">Ignore everyone but me ("stop" still works)</option>
+                  </select>
+                </label>
                 <div className="row between" data-testid="learn-voice">
                   <span className="soft">Teach JARVIS your voice: say “Jarvis” 10 times after the beeps, so it answers your call at once.</span>
                   <button type="button" className="btn" data-testid="learn-voice-btn"

@@ -611,6 +611,12 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   light/dark theme with variables in `theme.css`; no glows, gradients, all-caps labels or ring gauges. The bars are also
   the window's voice mark. Moving the mouse stops JARVIS's mouse/keyboard actions for 30 s (`desktop.hands_off`; not for
   the owner's spoken keys). Not yet seen on the owner's screen.
+- **Owner's voice, stop, checking actions** (2026-12-23, `owner_voice.py`, `tests/test_owner_voice.py`): a voiceprint
+  (WeSpeaker CAM++, 29 MB, downloaded once; made from the enrolment clips) scores every spoken request. Voice setting
+  `owner_voice`: `watch` (default - only logs "speaker" scores in voice-log.jsonl) | `approvals` | `always`.
+  `THRESHOLD` 0.35 is not calibrated: read the logged scores from the voice test before switching it on. "Stop" /
+  "Jarvis" over a running task halts mouse and keyboard (`desktop.halt`). Clicks and typing report `screen_changed`
+  when screen access is on. Not tried with real speech.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old

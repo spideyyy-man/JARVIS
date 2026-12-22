@@ -11,7 +11,7 @@ export interface LlmInfo {
 }
 export interface RunningAgent { task_id: string; agent: string; title: string; started: number; parent_id?: string | null }
 export interface ActiveTask { conversation_id: string; title: string; started: number }
-export interface VoiceSettings { wake_word: string; continuous: boolean; voice_name: string; rate: number; speak_replies: boolean; pitch?: number; wake_on_start?: boolean; language?: string; engine?: "local" | "browser" }
+export interface VoiceSettings { wake_word: string; continuous: boolean; voice_name: string; rate: number; speak_replies: boolean; pitch?: number; wake_on_start?: boolean; language?: string; engine?: "local" | "browser"; owner_voice?: "watch" | "approvals" | "always" }
 export interface LocalVoice { enabled: boolean; running: boolean; unavailable: string; state?: string; error?: string; speech_model_ready?: boolean; wake_phrase?: string }
 export interface PerceptionStatus {
   running: boolean;

@@ -374,6 +374,14 @@ def find_on_screen(lines: list[dict], text: str, occurrence: int = 1) -> dict:
 # ------------------------------------------------------------------ mouse / keyboard
 HALT_S = 30.0  # after the owner takes over, how long mouse and keyboard stay theirs
 _halted_until = 0.0
+_halt_reason = "the mouse was moved, so the owner is using the computer"
+
+
+def halt(seconds: float = 3.0, reason: str = "the owner said stop") -> None:
+    """Stop mouse and keyboard work, including a tool already running in its own thread."""
+    global _halted_until, _halt_reason
+    if time.time() + seconds > _halted_until:
+        _halted_until, _halt_reason = time.time() + seconds, reason
 
 
 def _pointer() -> tuple[int, int] | None:
@@ -386,7 +394,6 @@ def _pointer() -> tuple[int, int] | None:
 def hands_off(ctx: ToolContext) -> None:
     """Called right before JARVIS uses the mouse or keyboard: moving the mouse is how the owner says "stop".
     A spoken key ("scroll down") is the owner acting, so it is never refused."""
-    global _halted_until
     if ctx.actor == "voice":
         return
     if time.time() >= _halted_until:
@@ -395,8 +402,8 @@ def hands_off(ctx: ToolContext) -> None:
         b = _pointer()
         if not (a and b) or abs(a[0] - b[0]) + abs(a[1] - b[1]) <= 8:
             return
-        _halted_until = time.time() + HALT_S
-    raise SecurityError("Stopped: the mouse was moved, so the owner is using the computer. Do not retry; ask before continuing.")
+        halt(HALT_S, "the mouse was moved, so the owner is using the computer")
+    raise SecurityError(f"Stopped: {_halt_reason}. Do not retry; ask before continuing.")
 
 
 def _mouse():
@@ -412,20 +419,50 @@ def _click(x: int, y: int, button: str = "left", double: bool = False) -> None:
     mouse.click({"left": Button.left, "right": Button.right, "middle": Button.middle}[button], 2 if double else 1)
 
 
+def _glance(ctx: ToolContext):
+    """A half-size grey picture of the screen, or None when JARVIS may not look."""
+    if ctx.actor == "voice" or not ctx.app.capabilities().get("screen_access"):
+        return None
+    try:
+        image = ctx.app.capture_screen().convert("L")
+        return image.resize((image.width // 2, image.height // 2))
+    except Exception:  # noqa: BLE001 - checking is a help, never a reason to fail the action
+        return None
+
+
+def _checked(ctx: ToolContext, before, result: dict) -> dict:
+    """Did the action do anything? Says so in the result, so the model checks instead of claiming success."""
+    if before is None:
+        return result
+    from PIL import ImageChops
+
+    time.sleep(0.6)  # give the app a moment to redraw
+    after = _glance(ctx)
+    if after is None or after.size != before.size:
+        return result
+    # more than a blinking text cursor (about 8 pixels at half size)
+    result["screen_changed"] = sum(ImageChops.difference(before, after).histogram()[26:]) >= 40
+    if not result["screen_changed"]:
+        result["note"] = "Nothing visibly changed. Check with screen_read before retrying or saying it worked."
+    return result
+
+
 def click_text(ctx: ToolContext, text: str, occurrence: int = 1, button: str = "left", double: bool = False) -> dict:
     require(ctx, "screen_access")
     require(ctx, "desktop_control")
     hit = find_on_screen(ocr_lines(ctx.app.capture_screen()), text, occurrence)
     hands_off(ctx)
+    before = _glance(ctx)
     _click(hit["cx"], hit["cy"], button, double)
-    return {"clicked": hit["text"], "at": [hit["cx"], hit["cy"]], "matches_on_screen": hit["matches"]}
+    return _checked(ctx, before, {"clicked": hit["text"], "at": [hit["cx"], hit["cy"]], "matches_on_screen": hit["matches"]})
 
 
 def mouse_click(ctx: ToolContext, x: int, y: int, button: str = "left", double: bool = False) -> dict:
     require(ctx, "desktop_control")
     hands_off(ctx)
+    before = _glance(ctx)
     _click(x, y, button, double)
-    return {"clicked_at": [x, y], "button": button}
+    return _checked(ctx, before, {"clicked_at": [x, y], "button": button})
 
 
 def type_text(ctx: ToolContext, text: str, press_enter: bool = False) -> dict:
@@ -433,6 +470,7 @@ def type_text(ctx: ToolContext, text: str, press_enter: bool = False) -> dict:
     from pynput.keyboard import Controller, Key
 
     kb = Controller()
+    before = _glance(ctx)
     for i in range(0, len(text), 40):  # in pieces, so a long text can be stopped part-way
         hands_off(ctx)
         kb.type(text[i:i + 40])
@@ -440,7 +478,7 @@ def type_text(ctx: ToolContext, text: str, press_enter: bool = False) -> dict:
         hands_off(ctx)
         kb.press(Key.enter)
         kb.release(Key.enter)
-    return {"typed_chars": len(text), "pressed_enter": press_enter}
+    return _checked(ctx, before, {"typed_chars": len(text), "pressed_enter": press_enter})
 
 
 def parse_keys(combo: str) -> list:
@@ -469,11 +507,12 @@ def press_keys(ctx: ToolContext, keys: str) -> dict:
 
     kb, parsed = Controller(), parse_keys(keys)
     hands_off(ctx)
+    before = _glance(ctx)
     for k in parsed:
         kb.press(k)
     for k in reversed(parsed):
         kb.release(k)
-    return {"pressed": keys}
+    return _checked(ctx, before, {"pressed": keys})
 
 
 def register(reg: ToolRegistry, app) -> None:

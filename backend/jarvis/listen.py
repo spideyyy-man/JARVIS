@@ -347,7 +347,7 @@ class LocalListener:
         self._whisper_ready = threading.Event()
         self._frames: queue.Queue = queue.Queue(maxsize=200)
         # what the listener is doing, for the voice log and status: why a "Jarvis" was or was not answered
-        self.stats = {"frames": 0, "dropped": 0, "behind_s": 0.0, "max_behind_s": 0.0, "mic_level": 0.0, "keyword_hits": 0,
+        self.stats = {"frames": 0, "dropped": 0, "behind_s": 0.0, "max_behind_s": 0.0, "mic_level": 0.0, "level": 0.0, "keyword_hits": 0,
                       "keyword_ignored": 0, "wake_peak": 0.0, "speech_unanswered": 0}
         self.log_path = self.models_dir.parent / "voice-log.jsonl"
         self._model_lock = threading.RLock()  # the speech models are used by the loop and the second-chance thread
@@ -360,6 +360,9 @@ class LocalListener:
         self.personal.load()
         self._enroll: dict | None = None
         self._training = threading.Lock()
+        from .owner_voice import OwnerVoice
+
+        self.owner = OwnerVoice(self.models_dir / "speaker", self.models_dir.parent / "wake-personal" / "voiceprint.npy")
 
     def log(self, event: str, **data) -> None:
         """One line per event in <data>/voice-log.jsonl (this computer only; ~0.5 MB, then the older half is dropped)."""
@@ -439,9 +442,30 @@ class LocalListener:
             if stem is not None:
                 self._label_wake_sample(stem, found is not None)
             if found is not None:
+                if found[0]:
+                    self._add_owner(found[1], audio)
                 self._late = found
                 if not found[0] and len(audio) <= SECOND_CHANCE_MAX * RATE and found[1].get("matched", "exact") == "exact":
                     self._learn_from_call(audio)  # only calls Whisper spelled "Jarvis" itself: the model must not teach itself
+
+    def _add_owner(self, info: dict, audio) -> None:
+        """Note on a request how much it sounds like the owner (absent until they have enrolled)."""
+        info["voice_checked"] = self.owner.ready()
+        info["owner_score"] = self.owner.score(audio)
+        if info["voice_checked"]:
+            self.log("speaker", score=info["owner_score"], seconds=round(len(audio) / RATE, 1))
+
+    def make_voiceprint(self) -> bool:
+        from .wake_personal import load_wav
+
+        try:
+            clips = [load_wav(p) for p in sorted((self.models_dir.parent / "wake-personal" / "positives").glob("enroll-*.wav"))]
+            done = self.owner.enroll(clips)
+        except Exception as e:  # noqa: BLE001
+            self.log("voiceprint failed", error=f"{type(e).__name__}: {e}")
+            return False
+        self.log("voiceprint", made=done, clips=len(clips))
+        return done
 
     def _label_wake_sample(self, stem: Path, jarvis: bool) -> None:
         try:
@@ -506,6 +530,8 @@ class LocalListener:
                     negatives.append(a[int(2.0 * RATE):])
             report = self.personal.train(negatives, general=general_dir / GENERAL_FILE)
             report["reason"] = reason
+            if reason == "enrolment":
+                self.make_voiceprint()
             self.log("personal wake trained", **report)
             self.on_event("voice.personal", report)
             return report
@@ -681,6 +707,7 @@ class LocalListener:
                 "speech_model_ready": self._whisper_ready.is_set(),
                 "wake_phrase": "Jarvis", "wake_detector": "keyword spotter" if getattr(self, "spotter_ready", False) else "speech check",
                 "talking": self._jarvis_talking, "stats": dict(self.stats), "last": self.last,
+                "owner_voice": self.owner.ready(),
                 "personal_wake": {"ready": self.personal.ready(), "recordings": len(self.personal.positives()),
                                   "threshold": round(self.personal.threshold, 3) if self.personal.ready() else None,
                                   "report": self.personal.info, "enrolling": dict(self._enroll) if self._enroll else None}}
@@ -706,6 +733,8 @@ class LocalListener:
         except Exception as e:  # noqa: BLE001
             self.error = f"speech model failed to load: {e}"
         self._whisper_ready.set()
+        if not self.owner.ready():  # enrolled before voiceprints existed: make one from the same recordings
+            self.make_voiceprint()
 
     def _model(self, size: str):
         from faster_whisper import WhisperModel
@@ -868,6 +897,7 @@ class LocalListener:
                 st["frames"] += 1
                 st["behind_s"] = round(self._frames.qsize() * FRAME_S, 2)
                 st["max_behind_s"] = max(st["max_behind_s"], st["behind_s"])
+                st["level"] = round(st["level"] * 0.5 + rms * 0.5, 1)  # quick: the icon's bars follow it
                 st["mic_level"] = round(st["mic_level"] * 0.98 + rms * 0.02, 1)
                 if self.state in ("waiting", "following"):
                     endpoint.learn(rms)
@@ -980,6 +1010,7 @@ class LocalListener:
                                     self._trigger = "jarvis"
                                     self._follow_until = 0.0
                                     lang = info.pop("language", "en")
+                                    self._add_owner(info, np.concatenate(candidate).astype(np.float32) / 32768.0)
                                     self._last_lang = lang
                                     self.on_event("voice.wake", {"trigger": "jarvis", "direct": True})
                                     self.last = {"heard": text, "language": lang, "at": time.time(), **info}
@@ -1273,6 +1304,7 @@ class LocalListener:
                 self.on_event("voice.unclear", {"guess": info["unclear"], "logprob": info.get("logprob"), "language": self.reply_language(lang, info)})
             self.on_event("voice.state", {"state": "waiting", "note": "didn't catch that"})
             return
+        self._add_owner(info, audio)
         self.on_utterance(text, lang, info)
 
 
@@ -1394,6 +1426,9 @@ class VoiceService:
         if self.speaker:
             self.speaker.stop()
         self.app.bus.emit("voice.stop")
+        from .tools import desktop
+
+        desktop.halt()  # the stop button stops actions as well as speech
         return talking
 
     def listen_now(self) -> bool:
@@ -1464,6 +1499,10 @@ class VoiceService:
             # streaming follower can enqueue another sentence immediately after stop() (especially with the UI closed).
             with self._tasks_lock:
                 active = tuple(self._tasks)
+            if any(not task.done() for task in active):
+                from .tools import desktop
+
+                desktop.halt()  # cancelling the turn does not stop a tool already typing in another thread
             for task in active:
                 if not task.done():
                     task.cancel()  # concurrent.futures.Future.cancel is safe from the listener thread
@@ -1543,10 +1582,44 @@ class VoiceService:
         voice = self.app.db.get_setting("voice", {})
         return bool(self.speaker and voice.get("speak_replies", True) and self.speaker.can_speak(lang))
 
+    def _refuse_voice(self, text: str, info: dict) -> str:
+        """Why this speech must not be acted on ("" = act). Voice setting owner_voice: "watch" (default: only log the
+        score), "approvals" (only the owner's voice can say yes) or "always" (only the owner's voice does anything)."""
+        from .app import AFFIRM, AFFIRM_ALL, STOP
+        from .owner_voice import THRESHOLD
+
+        mode = self.app.db.get_setting("voice", {}).get("owner_voice", "watch")
+        if mode not in ("approvals", "always") or not info.get("voice_checked") or STOP.match(text):
+            return ""  # no voiceprint yet, or "stop": anyone may stop it
+        score = info.get("owner_score")
+        if score is not None and score >= THRESHOLD:
+            return ""
+        if AFFIRM.match(text) or AFFIRM_ALL.match(text):
+            return "I can't tell that was you. Say yes in a longer sentence, or approve it on screen."
+        return "ignored" if mode == "always" else ""
+
     async def handle(self, text: str, lang: str, info: dict | None = None) -> dict:
         """A spoken request: announce it (the window shows it), run it, and say the reply as it streams in."""
+        from .app import AFFIRM, AFFIRM_ALL, STOP
         from .db import new_id
         from .speak import SentenceSplitter
+        from .tools import desktop
+
+        refusal = self._refuse_voice(text, info or {})
+        if refusal:
+            if self.listener:
+                self.listener.log("refused voice", text=text[:80], score=(info or {}).get("owner_score"))
+            if refusal != "ignored" and self.speaker:
+                self.speaker.say(refusal)
+                self._follow_pending = True
+            return {"text": refusal, "refused": True}
+        if STOP.match(text):
+            desktop.halt()
+            self.stop_speaking()
+            if self.conversation:
+                self.app.cancel(self.conversation)
+            if not self.app.db.query("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"):
+                return {"text": "", "stopped": True}  # with something waiting, "stop" also denies it (the chat turn below)
 
         was_dictating = self.hands.dictating()
         try:

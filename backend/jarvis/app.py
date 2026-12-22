@@ -37,6 +37,8 @@ AFFIRM = re.compile(r"^\s*(hey\s+)?((jarvis|ஜார்விஸ்)[,\s]+)?(ye
                     r"|சரி|ஆமா|ஆமாம்|சரி,?\s*(செய்|பண்ணு)\S*|செய்|பண்ணு|அனுமதிக்கிறேன்)[\s.!]*$", re.I)  # Tamil: OK / yes / do it
 DENY = re.compile(r"^\s*(hey\s+)?((jarvis|ஜார்விஸ்)[,\s]+)?(no|nope|deny|denied|cancel( it| that)?|don'?t|stop|abort"
                   r"|வேண்டாம்|வேணாம்|இல்லை|இல்ல|ரத்து\s*(செய்|பண்ணு)?\S*)[\s.!]*$", re.I)  # Tamil: don't / no / cancel (written and spoken)
+# "stop" and nothing else: halts what JARVIS is doing
+STOP = re.compile(r"^\W*(?:(?:hey\s+)?(?:jarvis|ஜார்விஸ்)\W+)?(?:stop(?:\s+(?:it|that|now|everything))?|cancel|abort|நிறுத்து\S*)(?:\W+(?:jarvis|ஜார்விஸ்))?\W*$", re.I)
 # "learn my voice" / "train my voice" / "teach you my voice" / என் குரலைக் கத்துக்கோ: record the owner's "Jarvis" for their wake model
 # "set up the browser connector" / "connect my browser" / "install the extension": open what the owner needs to install it
 SETUP_CONNECTOR = re.compile(r"\b(?:set\s*up|install|connect|add|enable|pair)\s+(?:the\s+|my\s+|your\s+)?(?:jarvis\s+)?"
