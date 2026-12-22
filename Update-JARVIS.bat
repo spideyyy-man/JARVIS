@@ -1,8 +1,8 @@
 @echo off
 setlocal
 set "JARVIS_ROOT=%~dp0"
-if exist "%JARVIS_ROOT%current\scripts\windows\update.ps1" (
-  set "UPDATER=%JARVIS_ROOT%current\scripts\windows\update.ps1"
+if exist "%JARVIS_ROOT%scripts\windows\update.ps1" (
+  set "UPDATER=%JARVIS_ROOT%scripts\windows\update.ps1"
 ) else (
   set "UPDATER=%JARVIS_ROOT%scripts\windows\update.ps1"
 )
