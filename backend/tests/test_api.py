@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from jarvis import api as api_module
 from jarvis.api import create_app
 
 
@@ -143,3 +144,22 @@ def test_shared_memory_api_proposal_review_and_scoped_search(client):
     assert client.post("/api/shared-memory/search", json={"query": "Forge AI architecture decisions", "project": "EDIT2"}, headers=h).json()["memories"] == []
     assert client.post("/api/shared-memory/proposals", json={"content": "my password is supersecret123"}, headers=h).status_code == 400
     assert client.get("/api/shared-memory/pending").status_code == 401
+
+
+def test_update_check_notifies_once_for_a_new_stable_release(client, monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"tag_name": "v0.1.2"}
+
+    monkeypatch.setattr(api_module.httpx, "get", lambda *args, **kwargs: FakeResponse())
+    first = client.get("/api/updates/check", headers=client.auth_headers)
+    second = client.get("/api/updates/check", headers=client.auth_headers)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["available"] is True
+    assert first.json()["latest"] == "v0.1.2"
+    notes = client.get("/api/notifications", headers=client.auth_headers).json()
+    matching = [n for n in notes if n["title"] == "JARVIS update available: v0.1.2"]
+    assert len(matching) == 1

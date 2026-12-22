@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import httpx
 import json
 import re
 import time
@@ -993,6 +994,31 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         return j.automation.runs(workflow_id, limit)
 
     # -- notifications / dashboard -------------------------------------------------------------
+    @app.get("/api/updates/check")
+    async def updates_check():
+        build_ref = Path(__file__).resolve().parents[2] / "BUILD_REF"
+        installed = build_ref.read_text(encoding="utf-8").strip() if build_ref.is_file() else str(status_payload().get("version", "unknown"))
+        try:
+            response = await asyncio.to_thread(
+                httpx.get,
+                "https://api.github.com/repos/spideyyy-man/JARVIS/releases/latest",
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "JARVIS-Update-Notifier"},
+                timeout=8.0,
+            )
+            response.raise_for_status()
+            latest = str(response.json().get("tag_name", "")).strip()
+            if not latest:
+                raise ValueError("GitHub latest release has no tag name")
+        except (httpx.HTTPError, ValueError, TypeError):
+            return {"available": False, "installed": installed, "latest": None}
+        available = bool(installed and installed != "unknown" and latest != installed)
+        if available:
+            title = f"JARVIS update available: {latest}"
+            if not j.db.one("SELECT id FROM notifications WHERE title=? LIMIT 1", (title,)):
+                note = j.db.notify("info", title, f"Installed: {installed}. Available: {latest}. Run Update-JARVIS.bat when JARVIS is idle.")
+                j.bus.emit("notification", notification=note)
+        return {"available": available, "installed": installed, "latest": latest}
+
     @app.get("/api/notifications")
     async def notifications(limit: int = 30):
         return j.db.query("SELECT * FROM notifications ORDER BY created DESC LIMIT ?", (limit,))

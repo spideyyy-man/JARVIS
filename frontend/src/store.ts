@@ -99,6 +99,8 @@ export async function decideApproval(id: string, approve: boolean, scope: "once"
   setState({ approvals: { ...state.approvals, [ap.id]: ap }, rev: bump("approval") });
 }
 
+let updateCheckTimer: number | undefined;
+
 export async function bootstrap() {
   try {
     const [status, settings, approvals, notifications, hist] = await Promise.all([api.status(), api.settings(), api.approvals("all"), api.notifications(), api.systemHistory()]);
@@ -113,6 +115,11 @@ export async function bootstrap() {
     api.timers().then((r) => setState({ timers: r.timers }), () => undefined);
     applyStatus(status);
     bus.connect();
+    const checkForUpdates = () => api.checkUpdates().catch(() => undefined);
+    void checkForUpdates();
+    if (updateCheckTimer === undefined) {
+      updateCheckTimer = window.setInterval(checkForUpdates, 6 * 60 * 60 * 1000);
+    }
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 401)) window.setTimeout(bootstrap, 3000);
   }
