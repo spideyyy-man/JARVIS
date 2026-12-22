@@ -39,7 +39,7 @@ function Integrity-Tree([string]$Path,[string]$Prefix) {
 function Integrity-Aggregate($Records) {
     $body = (@($Records | Sort-Object relative | ForEach-Object { "$($_.relative)|$($_.exists)|$($_.length)|$($_.sha256)" }) -join "`n")
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { return [Convert]::ToHexString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($body))).ToLowerInvariant() }
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($body))).Replace("-","").ToLowerInvariant() }
     finally { $sha.Dispose() }
 }
 function Get-IntegritySnapshot {
