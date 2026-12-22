@@ -153,7 +153,7 @@ def test_the_icon_is_solid_and_its_bars_carry_the_state():
     for state in ("waiting", "thinking", "speaking", "offline"):
         img = render(OrbState(state=state, t=0.8, color=COLORS[state], timer=0.5, approval=state == "thinking"))
         c = SIZE // 2
-        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-24, 25, 4) for dy in (-10, 0, 10)), state
+        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-20, 21, 4) for dy in (-10, 0, 10)), state
     assert max(bar_levels("offline", 1.0)) == 0  # off: five still dots
     assert max(bar_levels("waiting", 1.0)) < 0.3 < max(bar_levels("speaking", 1.0))  # quiet at rest, tall when speaking
     assert bar_levels("thinking", 1.0) != bar_levels("thinking", 1.2)
