@@ -11,6 +11,9 @@ open at start. Without the offline listener's packages the window's browser reco
 """
 from __future__ import annotations
 
+# Deliberate one-off rollback drill: this prerelease must fail its startup health check.
+raise RuntimeError("Intentional JARVIS rollback drill failure; automatic rollback is expected.")
+
 import argparse
 import os
 import platform
