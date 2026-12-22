@@ -109,7 +109,7 @@ class AutomationEngine:
             if "tool" in step:
                 if self.app.tools.get(step["tool"]) is None:
                     raise ValueError(f"step {step['id']}: unknown tool {step['tool']!r}")
-                if step["tool"] in ("delegate", "create_workflow"):
+                if step["tool"] in ("delegate", "swarm", "create_workflow"):
                     raise ValueError(f"step {step['id']}: {step['tool']} cannot be used inside a workflow")
             elif "notify" not in step and "agent_prompt" not in step:
                 raise ValueError(f"step {step['id']}: needs one of tool | notify | agent_prompt")
@@ -369,7 +369,7 @@ def daily_summary(ctx: ToolContext) -> dict:
     """Built only from recorded facts (audit log, conversations, tasks, git) - nothing is inferred."""
     db = ctx.app.db
     start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    tools = db.query("SELECT tool, COUNT(*) AS n FROM audit_log WHERE ts>=? AND outcome='ok' AND tool NOT IN ('delegate') GROUP BY tool ORDER BY n DESC LIMIT 12", (start,))
+    tools = db.query("SELECT tool, COUNT(*) AS n FROM audit_log WHERE ts>=? AND outcome='ok' AND tool NOT IN ('delegate', 'swarm') GROUP BY tool ORDER BY n DESC LIMIT 12", (start,))
     out = {
         "date": datetime.now().strftime("%A %d %B %Y"),
         "conversations": db.one("SELECT COUNT(DISTINCT conversation_id) AS n FROM messages WHERE created>=?", (start,))["n"],
@@ -428,7 +428,7 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
                       "later steps can reference earlier results as {{step_id.path}} and be conditional via `when`.",
                       {"name": S, "description": S, "schedule": sched_schema, "steps": {"type": "array", "items": step_schema}},
                       create_workflow, required=["name", "schedule", "steps"], level=Level.CONFIRM, trust_eligible=True, preview=_preview))
-    INTERNAL = {"delegate", "create_plan", "update_plan", "save_as_workflow", "remember", "recall", "daily_briefing", "daily_summary", "create_workflow", "run_workflow"}
+    INTERNAL = {"delegate", "swarm", "create_plan", "update_plan", "save_as_workflow", "remember", "recall", "daily_briefing", "daily_summary", "create_workflow", "run_workflow"}
 
     def _recorded_steps(ctx: ToolContext) -> list[dict]:
         """The tool calls of the most recent earlier task in this conversation, in order."""

@@ -108,7 +108,8 @@ def test_history_and_memory_reach_the_model(home, tmp_path):
     run(j.chat("what is my favourite colour?", "c1"))
     second = llm.seen[1]
     assert [m["role"] for m in second["messages"]] == ["user", "assistant", "user"]
-    assert "favourite colour is blue" in second["system"]  # long-term memory injected
+    assert "favourite colour is blue" in second["messages"][-1]["content"]  # long-term memory injected, after the cached prefix
+    assert second["system"] == llm.seen[0]["system"]
 
 
 def test_openai_compatible_provider_round_trip():

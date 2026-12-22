@@ -68,6 +68,7 @@ class AnthropicProvider:
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=self._convert(messages),
             thinking={"type": "adaptive"}, output_config={"effort": self.effort},
+            cache_control={"type": "ephemeral"},  # automatic breakpoint: history is cached too, not just tools + system
         )
         if tools:  # eager_input_streaming: inputs are schema-validated again by ToolExecutor before running
             kwargs["tools"] = [{**t, "eager_input_streaming": True} for t in tools]
@@ -101,7 +102,8 @@ class AnthropicProvider:
             return LLMResponse(text=(text + "\n\n[Response was cut off before a tool call completed; nothing was executed.]").strip(),
                                stop_reason="max_tokens", provider=self.name, model=msg.model)
         return LLMResponse(text=text, tool_calls=calls, stop_reason=msg.stop_reason or "end_turn", raw=msg.content, provider=self.name, model=msg.model,
-                           usage={"input": msg.usage.input_tokens, "output": msg.usage.output_tokens})
+                           usage={"input": msg.usage.input_tokens, "output": msg.usage.output_tokens,
+                                  "cache_read": getattr(msg.usage, "cache_read_input_tokens", 0), "cache_write": getattr(msg.usage, "cache_creation_input_tokens", 0)})
 
 
 class OpenAICompatProvider:

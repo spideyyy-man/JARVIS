@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.1.4"
+dynamic = ["version"]
 description = "JARVIS - personal AI operating system (backend)"
 requires-python = ">=3.11"
 dependencies = [
@@ -30,6 +30,8 @@ jarvis-eval = "jarvis.evaluation:main"
 [build-system]
 requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
+[tool.setuptools.dynamic]
+version = {attr = "jarvis.__version__"}
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
 [tool.pytest.ini_options]

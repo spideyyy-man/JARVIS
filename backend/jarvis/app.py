@@ -584,7 +584,7 @@ class Jarvis:
         tools so the cached prefix is reused (~5-8 s); falls back to the translation model (~1 s)."""
         provider = self.llm.current()
         try:
-            tools = [t for t in self.tools.all() if t.name != "delegate"]
+            tools = [t for t in self.tools.all() if t.name not in agents_mod.FANOUT]
             resp = await provider.complete(agents_mod.flat_system(self), [{"role": "user", "content": with_context(self.TO_ENGLISH + text)}],
                                            [agents_mod.lean_spec(t) for t in agents_mod.flat_core(tools)], None, {"agent": "translate"})
             english = resp.text.strip().strip('"“”').strip()

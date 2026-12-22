@@ -593,6 +593,13 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
 - **Agent modes**: `team` (orchestrator delegates; least privilege; 4+ model calls per action) and
   `flat` (one agent, shortlist of 12 tools, 2 calls). `JARVIS_AGENT_MODE=auto` picks flat for local
   models. The rule engine always uses team.
+- **Swarm** (2026-12-22, `tests/test_swarm.py`): the orchestrator's `swarm` tool runs 2-8 specialist tasks, parallel unless
+  `depends_on`; each worker starts with only its brief (plus earlier results), results share 10k chars, approvals are
+  unchanged and a task waiting on one blocks its dependents. Workers cannot start agents. Concurrency
+  `JARVIS_SWARM_CONCURRENCY` (auto: 1 local, 4 hosted). Team mode only: flat (local) mode never offers it. **When the
+  brain model arrives**: Anthropic works by setting the key (auto = team). An OpenAI-compatible hosted brain also needs
+  `JARVIS_AGENT_MODE=team` and `JARVIS_SWARM_CONCURRENCY=4`. Keep system prompts free of per-request text (cache).
+  Token usage per task is in `tasks.evaluation.tokens`. Not yet run against a real hosted model.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old

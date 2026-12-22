@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .agents import AGENTS
+from . import __version__
+from .agents import AGENTS, FANOUT
 from .app import Jarvis
 from .automation import daily_summary
 from .knowledge import QueryEmbeddingCache, search_conversations
@@ -173,7 +174,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         yield
         await j.stop()
 
-    app = FastAPI(title="JARVIS", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="JARVIS", version=__version__, lifespan=lifespan)
     app.state.jarvis = j
     ctx = lambda: ToolContext(j, agent="user", actor="ui")  # noqa: E731
 
@@ -218,7 +219,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "pending_approvals": j.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
                 "voice": {"stt": j.settings.stt_provider, "tts": j.settings.tts_provider, "wake_word": j.settings.wake_word, **j.db.get_setting("voice", {})},
                 "perception": j.perception_sampler.status(),
-                "model_warm": j.model_warm, "version": "0.1.3", "time": time.time()}
+                "model_warm": j.model_warm, "version": __version__, "time": time.time()}
 
     @app.get("/api/status")
     async def status():
@@ -402,7 +403,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 continue  # the single flat agent only exists when a local model is driving
             stats = j.db.one("SELECT COUNT(*) AS total, SUM(status='done') AS done, SUM(status='failed') AS failed, MAX(updated) AS last FROM tasks WHERE agent=?", (a.name,))
             active = [t for t in j.agents.active.values() if t["agent"] == a.name]
-            tools = [{"name": t.name, "level": t.level.value, "trusted": t.name in j.executor.trusted_tools()} for t in (j.tools.subset(a.tools) if a.name != "assistant" else [x for x in j.tools.all() if x.name != "delegate"])]
+            tools = [{"name": t.name, "level": t.level.value, "trusted": t.name in j.executor.trusted_tools()} for t in (j.tools.subset(a.tools) if a.name != "assistant" else [x for x in j.tools.all() if x.name not in FANOUT])]
             out.append({"name": a.name, "title": a.title, "responsibility": a.responsibility, "status": "running" if active else "idle", "active": active,
                         "tools": tools, "stats": stats, "recent_tasks": j.db.query("SELECT id, title, status, created, updated FROM tasks WHERE agent=? ORDER BY created DESC LIMIT 5", (a.name,))})
         return out

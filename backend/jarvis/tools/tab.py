@@ -189,7 +189,7 @@ async def ask_model(app, prompt: str) -> str:
     provider = app.llm.primary
     if provider.name == "offline":
         raise NoModel("no language model is running")
-    tools = [t for t in app.tools.all() if t.name != "delegate"]
+    tools = [t for t in app.tools.all() if t.name not in agents_mod.FANOUT]
     try:
         resp = await asyncio.wait_for(provider.complete(agents_mod.flat_system(app), [{"role": "user", "content": with_context(prompt)}],
                                                         [agents_mod.lean_spec(t) for t in agents_mod.flat_core(tools)], None,
