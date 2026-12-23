@@ -171,6 +171,11 @@ function detailOf(body: unknown, fallback: string): string {
   return fallback;
 }
 
+export interface ProviderList {
+  active: string | null;
+  items: { id: string; label: string; key_url: string; base_url: string; model: string; has_key: boolean }[];
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", headers: {} };
   if (body instanceof FormData) init.body = body;
@@ -255,6 +260,11 @@ export const api = {
   calendar: (days = 1) => req<CalendarData>("GET", `/api/calendar${q({ days })}`),
   audit: (limit = 100) => req<AuditEntry[]>("GET", `/api/audit${q({ limit })}`),
   tools: () => req<ToolInfo[]>("GET", "/api/tools"),
+  providers: () => req<ProviderList>("GET", "/api/providers"),
+  saveProvider: (id: string, key: string, base_url: string) => req<ProviderList & { models: string[] }>("POST", `/api/providers/${id}`, { key, base_url }),
+  useProvider: (id: string, model: string) => req<ProviderList>("POST", `/api/providers/${id}/use`, { model }),
+  providerOff: () => req<ProviderList>("DELETE", "/api/providers/active"),
+  forgetProvider: (id: string) => req<ProviderList>("DELETE", `/api/providers/${id}`),
   settings: () => req<Settings>("GET", "/api/settings"),
   putSettings: (body: { trusted_tools?: string[]; default_project?: string; voice?: Partial<VoiceSettings>; capabilities?: Record<string, boolean>; proactive?: { briefing_time: string }; behavior?: Partial<Settings["behavior"]> }) => req<Settings>("PUT", "/api/settings", body),
   kbSpaces: () => req<KbSpace[]>("GET", "/api/knowledge/spaces"),

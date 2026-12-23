@@ -8,6 +8,7 @@ import { dateTime, setAllPages, setCore3D, useAllPages, useCore3D } from "../uti
 import { Loading, Panel, ScreenHead, StatusBadge, Switch } from "../components/Panel";
 import { hasWebGL, useReducedMotion } from "../components/AssistantCore";
 import { BrowserConnector } from "../components/BrowserConnector";
+import { Providers } from "../components/Providers";
 
 function useVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -251,6 +252,8 @@ export function SettingsScreen() {
               </div>
             )}
           </Panel>
+          <Providers onChange={settings.reload} />
+
           <BrowserConnector />
         </div>
 
