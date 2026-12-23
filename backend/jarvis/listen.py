@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from .hands import DICTATION_IDLE, Hands
+from .hands import DICTATION_IDLE, Hands, RISKY
 
 RATE = 16000
 WAKE_SKIP_FRAMES = 5  # 0.4 s after the wake word: the end of "Jarvis" and the chime are not the request
@@ -118,7 +118,7 @@ FAST_TEXT_LANGUAGES = {"en"}
 VOCABULARY = ("JARVIS, what time is it? Open Notepad, Claude, Chrome, Google, YouTube. Create a file, a folder, on my Desktop, "
               "Documents, Downloads. index.html, notes.txt, hi.txt. Search the web. Volume, brightness. Remind me. Delete, rename, move. "
               "Can you talk in Tamil? Weather, timer, alarm. Maths exam, accountancy, business studies project. Browser control. "
-              "Fill this form. Set up the browser connector.")  # "Fill this form" was heard as "Film this phone" (2026-11-22)
+              "Fill this form. Set up the browser connector. Show numbers. Click 5. Minimize window. Take a screenshot.")  # "Fill this form" was heard as "Film this phone" (2026-11-22)
 # "talk in Tamil" was heard as "dock in the mill", "maths exam" as "Maxx exam" (2026-11-20)
 # English is decoded with beam search (5 candidates): 2.8% -> 2.3% word errors on the Indian-English test clips for ~8% more
 # time, and on the owner's recordings "I'm glad to go" -> "I'm not going to let it go", "Ejaris" -> "Hey JARVIS" (2026-11-21)
@@ -1318,6 +1318,7 @@ CONVERSATION_ENDS = re.compile(r"^(?:thanks?|thank you|that'?s all|that is all|n
                                r"(?:\s*(?:ஜார்விஸ்|jarvis))?[.!]*$", re.I)
 # Said when an answer has not started HOLD_ON_AFTER s after a spoken request (it was heard; the model is thinking)
 HOLD_ON_AFTER = 3.0
+REPEAT = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can you )?(?:say|repeat) (?:that|it)(?: again)?|what did you (?:just )?say|come again|pardon)(?: please)?\W*$", re.I)
 HOLD_ON = {"en": "One moment.", "ta": "ஒரு நிமிஷம்."}
 STILL_WORKING = {"en": "I'm still working on that. I'll show the answer on screen.",
                  "ta": "இன்னும் செஞ்சுட்டு இருக்கேன். பதில் ஸ்க்ரீன்ல காட்டுறேன்."}
@@ -1363,6 +1364,7 @@ class VoiceService:
         self.conversation: str | None = None
         self.last_used = 0.0
         self._tasks: set = set()
+        self.last_reply = ""  # for "say that again"
         self._late: dict[str, asyncio.Task] = {}  # long tasks still working, by conversation
         self._tasks_lock = threading.Lock()  # listener and event-loop threads both add/remove voice futures
         self._follow_pending = False
@@ -1429,6 +1431,7 @@ class VoiceService:
         Returns True when something was being said."""
         talking = bool(self.speaker and (self.speaker.speaking or not self.speaker.idle()))
         self.hands.until = 0.0  # stop, pause and Esc Esc end dictation too: nothing said afterwards gets typed
+        self.hands.hide_numbers()
         if self.conversation:
             self._hushed.add(self.conversation)
         self._follow_pending = False
@@ -1572,7 +1575,7 @@ class VoiceService:
                 self.speaker.chime()
         if not on and self._follow_pending and self.listener:  # the whole reply has been said: listen for the next thing
             self._follow_pending = False
-            self.listener.follow_up(DICTATION_IDLE if self.hands.dictating() else FOLLOW_UP_SECONDS)
+            self.listener.follow_up(DICTATION_IDLE if self.hands.dictating() else self.hands.numbers_left() or FOLLOW_UP_SECONDS)
         if self.loop and not self.loop.is_closed():
             def report():
                 if on:
@@ -1688,9 +1691,15 @@ class VoiceService:
         # spoken keys run without approval, so a voice that is clearly someone else's may not use them
         # sending (Enter) and dictation need the owner's voice to be recognised, not merely not ruled out
         match = self._voice_match(info or {})
-        risky = self.hands._plain(text) in ("press enter", "start dictation", "start typing", "take dictation")
+        risky = self.hands._plain(text) in RISKY
         if (match is False or (match is None and risky)) and self.hands.wants(text):
             return {"text": "ignored", "refused": True}
+
+        if REPEAT.match(text) and self.last_reply:
+            if not (self.speaker and self.speaker.say(self.last_reply)):
+                self.app.bus.emit("voice.say", conversation_id=self.conversation, text=self.last_reply)
+            self._follow_pending = True
+            return {"text": self.last_reply, "repeated": True}
 
         was_dictating = self.hands.dictating()
         try:
@@ -1706,7 +1715,7 @@ class VoiceService:
                 if self.speaker and on != was_dictating:
                     self.speaker.chime()  # dictation started or stopped
                 if self.listener:
-                    self.listener.follow_up(DICTATION_IDLE if on else FOLLOW_UP_SECONDS)
+                    self.listener.follow_up(DICTATION_IDLE if on else self.hands.numbers_left() or FOLLOW_UP_SECONDS)
             return {"text": done, "hands": True}
 
         now = time.time()
@@ -1780,6 +1789,7 @@ class VoiceService:
             return result
         so_far = "".join(streamed)
         final = result.get("text", "")
+        self.last_reply = final or self.last_reply
         rest = split.rest() + (final[len(so_far):] if final.startswith(so_far) else ("" if so_far else final))
         if rest.strip() and not self.speaker.say(rest):
             self.app.bus.emit("voice.say", conversation_id=cid, text=rest)  # no voice for this language here: the window says it

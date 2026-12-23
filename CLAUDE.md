@@ -624,6 +624,10 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   the late reply without speaking it, and the next request starts a new conversation so it cannot cancel it. "Stop"
   cancels these too. A spoken "yes" for the only waiting approval from another conversation (or over 10 min old) reads its preview out
   (`app._voice_approval`); a second "yes" within a minute approves it. Flagged, long or query-string previews: screen only.
+- **More spoken commands** (2026-12-23, `hands.py`, `numbers.py`, `tests/test_more_voice.py`): window/tab/zoom/arrow
+  keys, minimise/maximise, "take a screenshot", "show numbers" then "click 5" (Windows accessibility names; a click-through
+  overlay for 30 s), "say that again", battery, "what can you do", "take a note ..." / "read my notes". Closing and sending
+  need a recognised voice when "only me" is on. Not seen on the owner's screen or tried with real speech.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old

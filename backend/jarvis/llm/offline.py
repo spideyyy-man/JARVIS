@@ -391,7 +391,23 @@ def _ta_date() -> str:
 
 
 _END = r"\s*[?.!]*\s*$"
+def _battery() -> str:
+    import psutil
+
+    b = psutil.sensors_battery()
+    if b is None:
+        return "I can't read a battery on this computer."
+    return f"The battery is at {round(b.percent)} percent{' and charging' if b.power_plugged else ''}."
+
+
+HELP = ("You can ask me to open apps and sites, set timers and reminders, take notes, check the weather, read or summarise "
+        "what's on screen, fill forms, and run your projects. For the keyboard and mouse, say start dictation, show numbers, "
+        "click and a name, or commands like scroll down, close tab and take a screenshot.")
+
+
 FAST_TALK: list[tuple[re.Pattern, Callable[[], str]]] = [(re.compile(p, re.I), f) for p, f in [
+    (r"^(?:what can you do|what can i (?:say|ask)|help me out|help)" + _END, lambda: HELP),
+    (r"^(?:what(?:'s| is) (?:the |my )?battery(?: level| percentage)?|battery(?: level| percentage| status)?|how much battery(?: is left| do i have)?(?: left)?)" + _END, _battery),
     (r"^(?:what(?:'s| is) the time|what time is it|tell me the time|time please)(?: now| right now)?" + _END, _en_time),
     (r"^(?:what(?:'s| is) (?:the |today'?s )?date(?: today)?|what day is (?:it|today)|which day is (?:it|today)|what(?:'s| is) today)" + _END,
      lambda: time.strftime("Today is %A, %d %B %Y.").replace(" 0", " ")),
@@ -554,6 +570,9 @@ EVERYDAY_RULES = [
                       r"|\b(?:show|list|tell me)\s+(?:me\s+)?my\s+(?:saved\s+)?details\b",
       lambda t, m, e: ("my_details", {})),
     R("orchestrator", r"\b(?:weather|forecast|temperature outside|how (?:hot|cold) is it(?: outside)?|(?:is it|will it)(?: going to)? (?:rain|snow)|need an umbrella)\b", _weather),
+    R("orchestrator", r"^\s*(?:please\s+)?(?:take|make) a note(?:\s*(?:that|to|of|:|,))?\s+(?P<items>.+?)\s*[.!]?$",
+      lambda t, m, e: ("list_add", {"list_name": "notes", "items": m.group("items")}), whole=True),
+    R("orchestrator", r"^\s*(?:read|show)(?: me)? my notes\s*[.?!]?$", lambda t, m, e: ("list_show", {"list_name": "notes"}), whole=True),
     R("orchestrator", r"^\s*(?:please\s+)?(?:add|put)\s+(?P<items>.+?)\s+(?:to|on|in)\s+(?:my|the)\s+(?P<list>[a-z -]+?)\s*list\s*[.!]?$", _list("list_add")),
     R("orchestrator", r"^\s*(?:what(?:'s| is)\s+(?:on|in)|show(?: me)?|read(?: me| out)?|tell me|open)\s+(?:my|the)\s+(?P<list>[a-z -]+?)\s*list\s*\??$", _list("list_show")),
     R("orchestrator", r"^\s*(?:please\s+)?(?:remove|delete|take|cross off|tick off)\s+(?P<item>.+?)\s+(?:from|off)\s+(?:my|the)\s+(?P<list>[a-z -]+?)\s*list\s*[.!]?$", _list("list_remove")),

@@ -561,7 +561,7 @@ def parse_keys(combo: str) -> list:
     alias = {"ctrl": Key.ctrl, "control": Key.ctrl, "alt": Key.alt, "shift": Key.shift, "win": Key.cmd, "cmd": Key.cmd, "super": Key.cmd, "enter": Key.enter,
              "return": Key.enter, "esc": Key.esc, "escape": Key.esc, "tab": Key.tab, "space": Key.space, "backspace": Key.backspace, "delete": Key.delete,
              "del": Key.delete, "up": Key.up, "down": Key.down, "left": Key.left, "right": Key.right, "home": Key.home, "end": Key.end,
-             "pageup": Key.page_up, "pagedown": Key.page_down, **{f"f{i}": getattr(Key, f"f{i}") for i in range(1, 13)}}
+             "pageup": Key.page_up, "pagedown": Key.page_down, "printscreen": Key.print_screen, **{f"f{i}": getattr(Key, f"f{i}") for i in range(1, 13)}}
     keys = []
     for part in combo.lower().replace(" ", "").split("+"):
         if part in alias:
