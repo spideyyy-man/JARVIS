@@ -122,6 +122,7 @@ class Jarvis:
         self._background: set[asyncio.Task] = set()
         self._continuations: dict[str, int] = {}
         self._continuing: set[str] = set()  # conversations with an automatic continuation running
+        self._voice_offer: tuple[str, str, float] | None = None  # approval read out: (id, conversation, when)
         self._decisions: dict[str, int] = {}  # per conversation: approval decisions so far (numbered)
         self._continued: dict[str, int] = {}  # per conversation: the decisions the latest continuation already covers
         for name in ("delete_path", "run_command", "git_commit"):  # always ask, every time
@@ -337,6 +338,8 @@ class Jarvis:
             # "learn my voice": only the user's own words start a recording session (never a tool or a web page)
             lang = "ta" if re.search(r"[஀-௿]", text) else "en"
             return self._finish(conversation_id, self.voice.enroll(lang), {"provider": "policy", "enroll": True})
+        if actor == "chat" and (answered := await self._voice_approval(text, conversation_id, source)):
+            return answered
         if actor == "chat" and (AFFIRM.match(text) or DENY.match(text) or STOP.match(text)):
             pending = self.db.query("SELECT * FROM approvals WHERE status='pending' AND conversation_id=? ORDER BY created", (conversation_id,))
             if len(pending) == 1 and source == "voice" and AFFIRM.match(text) and time.time() - pending[0]["created"] > 600:
@@ -443,6 +446,43 @@ class Jarvis:
         self.bus.emit("chat.done", conversation_id=conversation_id, message=msg)
         self.bus.set_state(state)
         return {"conversation_id": conversation_id, "message_id": msg["id"], "text": text, **meta}
+
+    async def _voice_approval(self, text: str, conversation_id: str, source: str) -> dict | None:
+        """A spoken "yes" to something asked elsewhere or long ago: read it out, and only a second "yes" approves it."""
+        offer, self._voice_offer = self._voice_offer, None  # any other message withdraws it
+        if source != "voice":
+            return None
+        yes = bool(AFFIRM.match(text))
+        if offer and offer[1] == conversation_id and time.time() - offer[2] < 60 and (yes or DENY.match(text)):
+            if self.db.one("SELECT 1 FROM approvals WHERE id=? AND status='pending'", (offer[0],)):
+                ap = await self.executor.decide(offer[0], yes)
+                reply = {"executed": "Approved and done.", "failed": f"Approved, but it failed: {ap['result']}", "denied": "Understood - cancelled. Nothing was changed."}[ap["status"]]
+                return self._finish(conversation_id, reply, {"approval": ap["id"], "provider": "policy"})
+        pending = self.db.query("SELECT * FROM approvals WHERE status='pending'") if yes else []
+        if len(pending) != 1:
+            return None
+        ap = pending[0]
+        if ap["conversation_id"] == conversation_id:
+            if time.time() - ap["created"] <= 600:
+                return None  # just asked here: one "yes" is enough
+        else:
+            last = self.db.one("SELECT content FROM messages WHERE conversation_id=? AND role='assistant' ORDER BY created DESC LIMIT 1", (conversation_id,))
+            if last and last["content"].rstrip().endswith("?"):
+                return None  # the "yes" answers that question
+        read = self._read_out(ap)
+        if not read:
+            return self._finish(conversation_id, "Something is waiting for your approval, but I can't safely read it out. Please check it on screen.", {"provider": "policy"})
+        self._voice_offer = (ap["id"], conversation_id, time.time())
+        return self._finish(conversation_id, f"This is waiting: {read}. Say yes again to approve it, or no to cancel.", {"provider": "policy"})
+
+    @staticmethod
+    def _read_out(ap: dict) -> str:
+        """The whole preview as it can be heard; "" when hearing it would not be seeing it (flagged, long, hidden parts)."""
+        preview = " ".join(ap["preview"].split())
+        hidden = "```" in preview or "](" in preview or "file:" in preview or re.search(r"https?://\S*[?#]", preview)
+        if ap["origin"].get("held_back") or hidden or len(preview) > 300:
+            return ""
+        return re.sub(r"https?://", "", preview).rstrip(".")  # a bare address is spoken; "http://..." becomes "link"
 
     _NAME_QUESTION = re.compile(r"^\s*(?:(?:hey\s+)?jarvis[, ]+)?(?:what(?:'s| is)\s+my\s+name|do you know my name|do you remember my name)\s*[?.!]*$", re.I)
     _NAME_FACT = re.compile(r"\bmy name is\s+([A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){0,3})", re.I)

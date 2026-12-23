@@ -1677,6 +1677,7 @@ class VoiceService:
             return {"text": refusal, "refused": True}
         if STOP.match(text):
             desktop.halt()
+            self.app._voice_offer = None  # a "yes" after "stop" approves nothing
             self.stop_speaking()
             for cid in [self.conversation, *self._late]:
                 if cid:

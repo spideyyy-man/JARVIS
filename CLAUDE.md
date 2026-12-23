@@ -622,7 +622,8 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   trusted tools included), Esc twice stops everything, and the doctor reports the voiceprint and free memory.
   A spoken task not answered in 30 s is left running (not cancelled): JARVIS says it is still working, the window shows
   the late reply without speaking it, and the next request starts a new conversation so it cannot cancel it. "Stop"
-  cancels these too. A spoken "yes" does not reach approvals from another or rolled-over conversation (approve on screen).
+  cancels these too. A spoken "yes" for the only waiting approval from another conversation (or over 10 min old) reads its preview out
+  (`app._voice_approval`); a second "yes" within a minute approves it. Flagged, long or query-string previews: screen only.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old

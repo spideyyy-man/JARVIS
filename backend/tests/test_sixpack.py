@@ -126,6 +126,27 @@ def test_an_alarm_is_said_even_while_busy(jarvis):
     assert voice.say_aloud("A briefing.") is False
 
 
+def test_a_yes_from_elsewhere_is_read_back_and_needs_a_second_yes(jarvis):
+    opened = []
+    jarvis.tools.get("open_url").handler = lambda ctx, url: opened.append(url) or {"opened": True}
+    run(jarvis.executor.call("open_url", {"url": "https://example.com"}, ctx_for(jarvis)))  # asked outside any conversation
+    first = run(jarvis.chat("yes", source="voice"))
+    assert "example.com" in first["text"] and "yes again" in first["text"] and not opened
+    cid = first["conversation_id"]
+    run(jarvis.chat("what time is it", cid, source="voice"))  # anything else withdraws the offer
+    run(jarvis.chat("yes", cid, source="voice"))
+    assert not opened
+    run(jarvis.chat("yes", cid, source="voice"))
+    assert opened == ["https://example.com"]
+
+
+def test_what_cannot_be_heard_in_full_is_approved_on_screen_only(jarvis):
+    run(jarvis.executor.call("open_url", {"url": "https://example.com/?d=abc"}, ctx_for(jarvis)))
+    cid = run(jarvis.chat("yes", source="voice"))["conversation_id"]
+    run(jarvis.chat("yes", cid, source="voice"))
+    assert jarvis.db.one("SELECT status FROM approvals")["status"] == "pending"
+
+
 @pytest.mark.skipif(not ON_WINDOWS_CI, reason="opens a real window: GitHub's Windows runner only")
 def test_real_accessibility_tree_names_a_button():
     import ctypes
