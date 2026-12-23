@@ -22,6 +22,7 @@ def rig(jarvis):
     return voice, done
 
 
+@pytest.mark.skipif(platform.system() != "Windows", reason="needs the Windows keyboard library")
 def test_every_spoken_key_is_one_the_keyboard_knows():
     for tool, args in hands.COMMANDS.values():
         if tool == "press_keys":
