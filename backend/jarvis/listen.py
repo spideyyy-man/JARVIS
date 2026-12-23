@@ -1319,7 +1319,12 @@ CONVERSATION_ENDS = re.compile(r"^(?:thanks?|thank you|that'?s all|that is all|n
 # Said when an answer has not started HOLD_ON_AFTER s after a spoken request (it was heard; the model is thinking)
 HOLD_ON_AFTER = 3.0
 HOLD_ON = {"en": "One moment.", "ta": "ஒரு நிமிஷம்."}
-# What JARVIS says when it could not make out the request / was too slow, by language
+STILL_WORKING = {"en": "I'm still working on that. I'll show the answer on screen.",
+                 "ta": "இன்னும் செஞ்சுட்டு இருக்கேன். பதில் ஸ்க்ரீன்ல காட்டுறேன்."}
+# Said when a long task is done that JARVIS stopped waiting for aloud: (ready, needs approval)
+READY = {"en": ("That's ready. It's on screen.", "I need your approval for that. It's on screen."),
+         "ta": ("அது ரெடி. ஸ்க்ரீன்ல பாருங்க.", "அதுக்கு உங்க அனுமதி வேணும். ஸ்க்ரீன்ல பாருங்க.")}
+# What JARVIS says when it could not make out the request / was too slow to hear it, by language
 SORRY = {"en": ("Sorry, I didn't catch that. Please say it again.", "Sorry, I was too slow to catch that. Please say it again."),
          "ta": ("மன்னிச்சுக்கோங்க, சரியா கேட்கல. திரும்ப சொல்லுங்க.", "மன்னிச்சுக்கோங்க, கேட்க லேட் ஆயிடுச்சு. திரும்ப சொல்லுங்க.")}
 
@@ -1348,7 +1353,7 @@ class VoiceService:
     listener's and speaker's callbacks arrive on their own threads and are handed over with call_soon_threadsafe."""
 
     CONVERSATION_IDLE = 10 * 60  # a new spoken request after 10 quiet minutes starts a new conversation
-    RESPONSE_TIMEOUT = 30.0  # voice turns expire; never speak a reply after the owner has moved on
+    RESPONSE_TIMEOUT = 30.0  # then stop waiting aloud: the work goes on and a late reply is shown, never spoken
 
     def __init__(self, app, speaker=None):
         self.app = app
@@ -1358,6 +1363,7 @@ class VoiceService:
         self.conversation: str | None = None
         self.last_used = 0.0
         self._tasks: set = set()
+        self._late: dict[str, asyncio.Task] = {}  # long tasks still working, by conversation
         self._tasks_lock = threading.Lock()  # listener and event-loop threads both add/remove voice futures
         self._follow_pending = False
         self._hushed: set[str] = set()  # conversations whose current reply the owner paused (stop_speaking)
@@ -1422,6 +1428,7 @@ class VoiceService:
         still arrives as text). The JARVIS window is told to stop its own speech too (`voice.stop`).
         Returns True when something was being said."""
         talking = bool(self.speaker and (self.speaker.speaking or not self.speaker.idle()))
+        self.hands.until = 0.0  # stop, pause and Esc Esc end dictation too: nothing said afterwards gets typed
         if self.conversation:
             self._hushed.add(self.conversation)
         self._follow_pending = False
@@ -1438,6 +1445,27 @@ class VoiceService:
         self.stop_speaking()
         for cid in list(self.app._chat_tasks):
             self.app.cancel(cid)
+
+    def _leave_running(self, turn: asyncio.Task, cid: str, lang: str) -> None:
+        """Let a long task finish in the background."""
+        self._late[cid] = turn
+        if self.conversation == cid:
+            self.conversation = None  # the next request must not cancel this one
+
+        def done(t: asyncio.Task) -> None:
+            self._late.pop(cid, None)
+            if t.cancelled():
+                return
+            if t.exception():
+                if self.listener:
+                    self.listener.log("long task failed", error=str(t.exception())[:200])
+                return
+            asks = bool(t.result().get("pending_approvals"))
+            if asks and not self.conversation:
+                self.conversation, self.last_used = cid, time.time()  # so that a spoken "yes" reaches it
+            self.say_aloud(READY.get(lang, READY["en"])[asks])
+
+        turn.add_done_callback(done)
 
     def listen_now(self) -> bool:
         if not (self.listener and self.listener.running()):
@@ -1528,6 +1556,9 @@ class VoiceService:
             if type_ == "voice.unclear":
                 self._follow_pending = True  # after the apology, listen again - no wake word needed to repeat it
             self.speaker.say(unclear if type_ == "voice.unclear" else slow)
+        if type_ == "voice.state" and data.get("state") == "waiting" and self.hands.dictating() and self.listener:
+            # a cough or silence must not close the microphone while dictation is on (the next "Jarvis, ..." was typed)
+            self.listener.follow_up(self.hands.until - time.time())
         if self.loop and not self.loop.is_closed():
             self.loop.call_soon_threadsafe(lambda: self.app.bus.emit(type_, **data))
 
@@ -1577,10 +1608,12 @@ class VoiceService:
         # an active conversation or another utterance: a delayed notification sounds like an unsolicited reply.
         with self._tasks_lock:
             active_turn = bool(self._tasks)
-        if active_turn or self.speaker.speaking or not self.speaker.idle():
-            return False
-        if self.listener and self.listener.state in ("recording", "transcribing"):
-            return False  # don't talk over the owner while the microphone is capturing/transcribing
+        # a timer or alarm is said even when busy: it is only fired once, so skipping it loses it
+        if not alert:
+            if active_turn or self.speaker.speaking or not self.speaker.idle():
+                return False
+            if self.listener and self.listener.state in ("recording", "transcribing"):
+                return False  # don't talk over the owner while the microphone is capturing/transcribing
         if alert:
             self.speaker.chime()
         return self.speaker.say(text)
@@ -1644,17 +1677,17 @@ class VoiceService:
             return {"text": refusal, "refused": True}
         if STOP.match(text):
             desktop.halt()
-            self.hands.until = 0.0  # "stop" also ends dictation
             self.stop_speaking()
-            if self.conversation:
-                self.app.cancel(self.conversation)
-            if not self.app.db.query("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"):
+            for cid in [self.conversation, *self._late]:
+                if cid:
+                    self.app.cancel(cid)
+            if not self.app.db.query("SELECT 1 FROM approvals WHERE status='pending' AND conversation_id=?", (self.conversation or "",)):
                 return {"text": "", "stopped": True}  # with something waiting, "stop" also denies it (the chat turn below)
 
         # spoken keys run without approval, so a voice that is clearly someone else's may not use them
         # sending (Enter) and dictation need the owner's voice to be recognised, not merely not ruled out
         match = self._voice_match(info or {})
-        risky = text.strip().lower().rstrip(".!") in ("press enter", "start dictation", "start typing", "take dictation")
+        risky = self.hands._plain(text) in ("press enter", "start dictation", "start typing", "take dictation")
         if (match is False or (match is None and risky)) and self.hands.wants(text):
             return {"text": "ignored", "refused": True}
 
@@ -1684,13 +1717,15 @@ class VoiceService:
         server_speaks = self.speaks(lang)
         self.app.bus.emit("voice.heard", conversation_id=cid, text=text, language=lang, server_speaks=server_speaks, **(info or {}))
         if not server_speaks:
-            try:
-                return await asyncio.wait_for(self.app.chat(text, cid, source="voice"), timeout=self.RESPONSE_TIMEOUT)
-            except asyncio.TimeoutError:
-                apology = SORRY.get(lang, SORRY["en"])[1]
-                self.app.bus.emit("voice.timeout", conversation_id=cid, seconds=self.RESPONSE_TIMEOUT,
-                                 text=apology, server_speaks=False)
-                return {"text": apology, "timeout": True}
+            turn = asyncio.create_task(self.app.chat(text, cid, source="voice"))
+            await asyncio.wait({turn}, timeout=self.RESPONSE_TIMEOUT)
+            if turn.done():
+                return turn.result()
+            self._leave_running(turn, cid, lang)
+            notice = STILL_WORKING.get(lang, STILL_WORKING["en"])
+            self.app.bus.emit("voice.timeout", conversation_id=cid, seconds=self.RESPONSE_TIMEOUT,
+                             text=notice, server_speaks=False)
+            return {"text": notice, "timeout": True}
         self.speaker.rate = float(self.app.db.get_setting("voice", {}).get("rate", 1) or 1)
         events, streamed, split = self.app.bus.subscribe(), [], SentenceSplitter()
 
@@ -1713,18 +1748,25 @@ class VoiceService:
         follower = asyncio.create_task(follow())
         holder = asyncio.create_task(hold_on())
         timed_out = False
+        turn = asyncio.create_task(self.app.chat(text, cid, source="voice"))
         try:
-            result = await asyncio.wait_for(self.app.chat(text, cid, source="voice"), timeout=self.RESPONSE_TIMEOUT)
-        except asyncio.TimeoutError:
-            timed_out = True
-            result = {"text": SORRY.get(lang, SORRY["en"])[1], "timeout": True}
+            await asyncio.wait({turn}, timeout=self.RESPONSE_TIMEOUT)
+            if turn.done() or streamed:  # an answer already being spoken is finished, not cut off
+                result = await turn
+            else:
+                timed_out = True
+                self._leave_running(turn, cid, lang)
+                result = {"text": STILL_WORKING.get(lang, STILL_WORKING["en"]), "timeout": True}
+        except asyncio.CancelledError:
+            turn.cancel()
+            raise
         finally:
             await asyncio.sleep(0)  # let the follower take the last deltas
             follower.cancel()
             holder.cancel()
             self.app.bus.unsubscribe(events)
         if timed_out:
-            # Drop queued/partially streamed audio before speaking the timeout notice.
+            # Drop queued audio (the "one moment" line) before speaking the notice.
             self.speaker.stop()
             self.app.bus.emit("voice.timeout", conversation_id=cid, seconds=self.RESPONSE_TIMEOUT,
                              text=result["text"], server_speaks=True)

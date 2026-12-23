@@ -516,6 +516,12 @@ class Proactive:
     async def _loop(self) -> None:
         while True:
             try:
+                if self.app.settings.calendar_ics:  # fetch off the event loop: a stalled server froze everything for 20 s
+                    from .tools.personal import events_between
+                    from .tools.registry import ToolContext
+
+                    start = datetime.now()
+                    await asyncio.to_thread(events_between, ToolContext(self.app), start, start + timedelta(minutes=10))
                 self.check()
             except Exception as e:
                 self.app.db.notify("error", "Proactive check failed", str(e))
@@ -525,7 +531,7 @@ class Proactive:
         note = self.app.db.notify("info", title, text)
         self.app.bus.emit("notification", notification=note)
         # Said by JARVIS itself when it can (no window needed); the window speaks it otherwise.
-        spoken = self.app.voice.say_aloud(text, alert=kind in ("timer", "alarm")) if getattr(self.app, "voice", None) else False
+        spoken = self.app.voice.say_aloud(text, alert=kind in ("timer", "alarm", "reminder")) if getattr(self.app, "voice", None) else False
         self.app.bus.emit("assistant.announce", text=text, kind=kind, title=title, server_speaks=spoken)
 
     def _upcoming_events(self, now: float) -> list[str]:

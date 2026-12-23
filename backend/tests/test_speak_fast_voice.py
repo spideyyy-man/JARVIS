@@ -103,14 +103,14 @@ def test_server_speaks_the_reply_sentence_by_sentence_while_it_streams(home, tmp
     j.db.close()
 
 
-def test_voice_reply_is_cancelled_at_deadline_and_stale_audio_is_dropped(home, tmp_path):
-    j = _slow_voice_app(home, tmp_path, "This answer must never arrive.")
+def test_a_slow_reply_is_announced_at_the_deadline_and_not_spoken(home, tmp_path):
+    j = _slow_voice_app(home, tmp_path, "This answer is not waited for.")
     speaker = FakeSpeaker()
     svc = VoiceService(j, speaker=speaker)
     svc.RESPONSE_TIMEOUT = 0.01
     result = run(svc.handle("Explain something slowly", "en"))
     assert result["timeout"] is True
-    assert result["text"] == "Sorry, I was too slow to catch that. Please say it again."
+    assert result["text"] == "I'm still working on that. I'll show the answer on screen."
     assert speaker.stopped == 1
     assert speaker.said == [result["text"]]
     j.db.close()
@@ -131,7 +131,7 @@ def test_browser_voice_gets_timeout_notice_when_server_has_no_matching_voice(hom
     timeout_events = [e for e in events if e["type"] == "voice.timeout"]
     assert timeout_events and timeout_events[0].get("text")
     assert timeout_events[0].get("server_speaks") is False
-    assert not [e for e in events if e["type"] == "voice.say"]  # timeout event owns cancellation + notice
+    assert not [e for e in events if e["type"] == "voice.say"]  # the timeout event carries the notice
     j.db.close()
 
 
@@ -605,3 +605,23 @@ def test_jarvis_talking_is_passed_to_the_listener(home, tmp_path):
     assert lst._jarvis_talking
     lst.set_talking(False)
     assert not lst._jarvis_talking and lst._spoke_until > time.time()  # the room's echo is ignored for a moment too
+
+
+def test_a_long_task_finishes_after_the_deadline_and_the_next_request_does_not_cancel_it(home, tmp_path):
+    j = _slow_voice_app(home, tmp_path, "Finished at last.")
+    speaker = FakeSpeaker()
+    svc = VoiceService(j, speaker=speaker)
+    svc.RESPONSE_TIMEOUT = 0.01
+
+    async def scenario():
+        await svc.handle("Explain something slowly", "en")
+        (cid, turn), = svc._late.items()
+        assert svc.conversation is None  # the next request starts its own conversation
+        await turn
+        await asyncio.sleep(0)
+        return cid
+
+    cid = run(scenario())
+    assert j.db.query("SELECT 1 FROM messages WHERE conversation_id=? AND content='Finished at last.'", (cid,))
+    assert "Finished at last." not in speaker.said and not svc._late
+    j.db.close()

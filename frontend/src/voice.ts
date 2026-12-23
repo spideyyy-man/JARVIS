@@ -136,9 +136,12 @@ export class VoiceEngine {
     this.set({ phase: "listening", wakeHeardAt: Date.now(), interim: "Listening…", capturing: true });
     this.deps.report("listening");
   }
+  private late = new Set<string>(); // long tasks: their reply is added to the screen when it comes, not spoken
+
   private onTimeout(e: Record<string, unknown>) {
-    // chat.done for the cancelled turn is intentionally marked interrupted; close its UI state here and
-    // invalidate every queued browser utterance before deciding which engine says the apology.
+    // The work goes on; close the turn's UI state here and invalidate every queued browser utterance
+    // before deciding which engine says the notice.
+    this.late.add(String(e.conversation_id ?? ""));
     this.activeTurn = false;
     this.ttsBuf = "";
     this.silence();
@@ -519,6 +522,11 @@ export class VoiceEngine {
     this.flushSentences(false);
   }
   private onDone(e: Record<string, unknown>) {
+    if (this.late.delete(String(e.conversation_id ?? ""))) {
+      const done = (e.message as { content?: string } | undefined)?.content;
+      if (done) this.set({ turns: [...this.s.turns, { role: "assistant", text: done }] });
+      return;
+    }
     if (!this.activeTurn || e.conversation_id !== this.s.conversationId) return;
     const msg = e.message as { content?: string; meta?: { interrupted?: boolean } } | undefined;
     if (msg?.meta?.interrupted) return; // the end of the turn we interrupted, not the reply to the current one

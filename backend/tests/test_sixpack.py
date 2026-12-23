@@ -5,6 +5,8 @@ import platform
 import subprocess
 import time
 
+from types import SimpleNamespace
+
 import pytest
 from PIL import Image
 
@@ -104,6 +106,24 @@ def test_a_trusted_tool_still_asks_before_sending_private_details(jarvis):
     jarvis.db.set_setting("profile", {"phone": "9876543210"})
     run(jarvis.executor.call("open_url", {"url": "https://example.com/?q=9876543210"}, ctx_for(jarvis)))
     assert jarvis.db.query("SELECT * FROM approvals WHERE status='pending'")
+
+
+def test_dictation_keeps_the_mic_open_and_every_stop_ends_it(jarvis):
+    voice, opened = VoiceService(jarvis), []
+    voice.listener = SimpleNamespace(follow_up=opened.append, log=lambda *a, **k: None)
+    voice.hands.until = time.time() + 60
+    voice._event("voice.state", {"state": "waiting"})  # a cough: nothing was heard
+    assert opened and 50 < opened[0] <= 60
+    voice.stop_all()  # Esc Esc
+    assert not voice.hands.dictating()
+
+
+def test_an_alarm_is_said_even_while_busy(jarvis):
+    said = []
+    voice = VoiceService(jarvis, speaker=SimpleNamespace(speaking=True, idle=lambda: False, chime=lambda: None,
+                                                         say=lambda t: said.append(t) or True, can_speak=lambda lang: True))
+    assert voice.say_aloud("Wake up.", alert=True) and said == ["Wake up."]
+    assert voice.say_aloud("A briefing.") is False
 
 
 @pytest.mark.skipif(not ON_WINDOWS_CI, reason="opens a real window: GitHub's Windows runner only")

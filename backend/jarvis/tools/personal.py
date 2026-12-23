@@ -133,13 +133,19 @@ def expand(event: dict, start: datetime, end: datetime) -> list[dict]:
 
 def _load_source(ctx: ToolContext, source: str) -> str:
     cached = _ics_cache.get(source)
-    if cached and time.time() - cached[0] < 300:
+    if cached and time.time() - cached[0] < (60 if isinstance(cached[1], Exception) else 300):
+        if isinstance(cached[1], Exception):
+            raise cached[1]
         return cached[1]
     if source.startswith(("http://", "https://", "webcal://")):
-        with httpx.Client(timeout=20, follow_redirects=True, transport=ctx.app.http_transport) as c:
-            r = c.get(source.replace("webcal://", "https://", 1))
-            r.raise_for_status()
-            text = r.text
+        try:
+            with httpx.Client(timeout=20, follow_redirects=True, transport=ctx.app.http_transport) as c:
+                r = c.get(source.replace("webcal://", "https://", 1))
+                r.raise_for_status()
+                text = r.text
+        except Exception as e:
+            _ics_cache[source] = (time.time(), e)  # remembered briefly, so the loop does not wait on it again
+            raise
     else:
         text = Path(source).expanduser().read_text(errors="replace")
     _ics_cache[source] = (time.time(), text)
