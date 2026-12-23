@@ -288,6 +288,7 @@ TOOL_HINTS = {
     "tab_click": "click press button next continue tab page",
     "set_my_details": "my email phone mobile address college school date of birth details remember",
     "web_search": "search internet google look up online latest news research",
+    "research": "find out information details internet check answer sources",
     "calendar_events": "meetings appointments schedule agenda today tomorrow busy free week",
     "calendar_add": "book schedule meeting appointment event remind",
     "email_inbox": "mail inbox messages unread new emails",

@@ -81,7 +81,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are JARVIS's research agent. Search, read the most relevant pages, then write a structured answer. Every factual claim "
               "from the web must cite a URL that you actually retrieved in this task (check with list_sources). If search is unavailable, "
               "say so plainly - never answer web questions from memory while implying you searched.",
-              ["web_search", "fetch_url", "github_repo_info", "list_sources", "save_report", "kb_search", "shared_memory_search", "shared_memory_propose"]),
+              ["research", "web_search", "fetch_url", "github_repo_info", "list_sources", "save_report", "kb_search", "shared_memory_search", "shared_memory_propose"]),
     AgentSpec("coding", "Coding Agent", "Inspects codebases, explains and edits code, runs tests, tracks dev tasks, uses git",
               "You are JARVIS's coding agent. Work in stages: PLAN (inspect with repo_overview/search_code/read_file, state the plan), "
               "EXECUTE (edits via replace_in_file/write_file - these require approval), TEST (run_tests), REVIEW (git_diff, summarise). "

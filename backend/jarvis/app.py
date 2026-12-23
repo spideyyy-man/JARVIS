@@ -127,9 +127,9 @@ class Jarvis:
         self._continued: dict[str, int] = {}  # per conversation: the decisions the latest continuation already covers
         for name in ("delete_path", "run_command", "git_commit"):  # always ask, every time
             self.tools.get(name).grantable = False
-        for name in ("fetch_url", "web_search", "github_repo_info", "browser_open", "browser_read", "browser_click", "browser_fill", "screen_read", "clipboard_read", "weather"):
+        for name in ("fetch_url", "web_search", "github_repo_info", "browser_open", "browser_read", "browser_click", "browser_fill", "screen_read", "clipboard_read", "weather", "research"):
             self.tools.get(name).untrusted_output = True
-        for name in ("web_search", "fetch_url", "github_repo_info", "weather"):  # arguments leave the computer
+        for name in ("web_search", "fetch_url", "github_repo_info", "weather", "research"):  # arguments leave the computer
             self.tools.get(name).outbound = True
         for name in ("remember", "set_my_details"):  # trusted later: memories go into every request, details into forms
             self.tools.get(name).writes_memory = True

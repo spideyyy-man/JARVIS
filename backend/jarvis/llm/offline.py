@@ -400,7 +400,7 @@ def _battery() -> str:
     return f"The battery is at {round(b.percent)} percent{' and charging' if b.power_plugged else ''}."
 
 
-HELP = ("You can ask me to open apps and sites, set timers and reminders, take notes, check the weather, read or summarise "
+HELP = ("You can ask me to find things out on the internet, open apps and sites, set timers and reminders, take notes, check the weather, read or summarise "
         "what's on screen, fill forms, and run your projects. For the keyboard and mouse, say start dictation, show numbers, "
         "click and a name, or commands like scroll down, close tab and take a screenshot.")
 
@@ -570,6 +570,11 @@ EVERYDAY_RULES = [
                       r"|\b(?:show|list|tell me)\s+(?:me\s+)?my\s+(?:saved\s+)?details\b",
       lambda t, m, e: ("my_details", {})),
     R("orchestrator", r"\b(?:weather|forecast|temperature outside|how (?:hot|cold) is it(?: outside)?|(?:is it|will it)(?: going to)? (?:rain|snow)|need an umbrella)\b", _weather),
+    # "find out ...", "check the internet for ..." want an answer, not a list of links (before the file search's "find")
+    R("orchestrator", r"^\s*(?:(?:hey\s+)?jarvis[,\s]+)?(?:(?:can|could) you\s+)?(?:please\s+)?"
+                      r"(?:find out|(?:check|look on) (?:the )?(?:internet|web|online)(?: and (?:find|tell me|see))?(?: for| about)?|"
+                      r"find (?:me )?(?:some )?(?:information|info|details) (?:on|about))\s+(?P<q>.{4,}?)\s*[.?!]?$",
+      lambda t, m, e: ("research", {"question": m.group("q")}), whole=True),
     R("orchestrator", r"^\s*(?:please\s+)?(?:take|make) a note(?:\s*(?:that|to|of|:|,))?\s+(?P<items>.+?)\s*[.!]?$",
       lambda t, m, e: ("list_add", {"list_name": "notes", "items": m.group("items")}), whole=True),
     R("orchestrator", r"^\s*(?:read|show)(?: me)? my notes\s*[.?!]?$", lambda t, m, e: ("list_show", {"list_name": "notes"}), whole=True),
@@ -1348,7 +1353,7 @@ RENDERERS: dict[str, Callable] = {
     "generate_image": lambda d, q, t: f"Here is the image ({d['width']}x{d['height']}, {d['provider']}):\n\n![{d['prompt'][:80]}]({d['url']})\n\nSaved to `{d['file']}`.",
     "delegate": lambda d, q, t: d.get("result", ""),
     "system_stats": _r_stats, "search_files": _r_search, "recent_files": _r_search, "repo_overview": _r_repo, "kb_search": _r_kb,
-    "web_search": _r_web, "fetch_url": lambda d, q, t: (f"**{d['title']}** ({d['url']})\n\n{' '.join(d['content'].split())[:900]}..." if "web_search" not in [c.name for m in t if m["role"] == "assistant" for c in m.get("tool_calls", [])] else ""),
+    "web_search": _r_web, "research": lambda d, q, t: d["answer"] + "\n\nSources:\n" + "\n".join(f"[{n}] {s['title']} - {s['url']}" + ("" if s["opened"] else " (search summary only)") for n, s in enumerate(d["sources"], 1)), "fetch_url": lambda d, q, t: (f"**{d['title']}** ({d['url']})\n\n{' '.join(d['content'].split())[:900]}..." if "web_search" not in [c.name for m in t if m["role"] == "assistant" for c in m.get("tool_calls", [])] else ""),
     "create_plan": _r_plan, "list_dev_tasks": _r_tasks, "daily_summary": _r_daily, "list_processes": _r_procs, "disk_usage": _r_disk,
     "dev_environment": _r_devenv, "run_tests": _r_tests, "list_workflows": _r_workflows,
     "organize_folder_plan": lambda d, q, t: (f"`{d['path']}` has no loose files to organize." if not d.get("files") else ""),

@@ -628,6 +628,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   keys, minimise/maximise, "take a screenshot", "show numbers" then "click 5" (Windows accessibility names; a click-through
   overlay for 30 s), "say that again", battery, "what can you do", "take a note ..." / "read my notes". Closing and sending
   need a recognised voice when "only me" is on. Not seen on the owner's screen or tried with real speech.
+- **Research** (2026-12-23, `research` in `tools/research.py`, `tests/test_research_tool.py`): "find out ...", "check the
+  internet for ...", "find information about ..." searches, reads the top 4 pages (relevant paragraphs only; a site that
+  refuses contributes its search summary, labelled), makes one model call and lists the sources. Model-written links are
+  dropped. Most large sites refused the page fetch in a live check. Sign-ins: JARVIS holds no passwords - the browser's
+  own password manager fills them and JARVIS clicks "Sign in" (not tried on a real login page); one-time codes stay manual.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old
