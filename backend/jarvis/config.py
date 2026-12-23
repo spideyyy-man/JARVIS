@@ -224,6 +224,15 @@ def get_secret(name: str) -> str | None:
         return None
 
 
+def delete_secret(name: str) -> None:
+    try:
+        import keyring
+
+        keyring.delete_password("jarvis", name)
+    except Exception:  # noqa: BLE001 - nothing stored, or no keyring
+        pass
+
+
 def store_secret(name: str, value: str) -> bool:
     """Store in the OS keyring. Returns False (and stores nothing) when no secure backend exists."""
     try:

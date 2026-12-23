@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from . import agents as agents_mod
+from . import byok
 from . import automation as automation_mod
 from .agents import AgentRuntime
 from .automation import AutomationEngine, Monitor, Proactive
@@ -147,8 +148,20 @@ class Jarvis:
             compat = OpenAICompatProvider(s.openai_base_url, s.openai_model, get_secret("OPENAI_API_KEY"), stream=s.openai_stream, keep_alive=s.openai_keep_alive, max_tokens=s.openai_max_tokens,
                                           reasoning=s.openai_reasoning)
             chain.insert(0, compat) if want == "openai_compat" else chain.append(compat)
+        if want != "offline" and (hosted := byok.active_provider(self)):  # chosen in Settings: first, the rest as fallback
+            chain.insert(0, hosted)
         chain.append(self.offline)  # always last: graceful degradation
         return chain
+
+    async def switch_model(self) -> None:
+        """Rebuild the model chain after the user changed provider."""
+        old = self.llm.primary
+        self.llm.providers = self._build_providers()
+        self.llm._down_until.clear()
+        if old.name == "openai_compat" and self.llm.primary.name == "cloud" and hasattr(old, "unload"):
+            await old.unload()  # the local model's memory is not needed now
+        self.audit.record(actor="user", tool="settings.provider", level="confirm", decision="user-action",
+                          args={"chain": [f"{p.name}:{p.model}" for p in self.llm.providers]}, outcome="ok")
 
     def _llm_event(self, type_: str, **data) -> None:
         self.bus.emit(type_, **data)

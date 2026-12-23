@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, byok
 from .agents import AGENTS, FANOUT
 from .app import Jarvis
 from .automation import daily_summary
@@ -60,6 +60,15 @@ class CapabilityDecisionIn(BaseModel):
 class DecideIn(BaseModel):
     approve: bool
     scope: str = "once"  # "task": also approve this tool for the rest of this conversation's task (30 min)
+
+
+class ProviderIn(BaseModel):
+    key: str = ""
+    base_url: str = ""
+
+
+class ModelIn(BaseModel):
+    model: str = ""
 
 
 class SettingsIn(BaseModel):
@@ -627,6 +636,35 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "speech": {"stt": j.settings.stt_provider, "tts": j.settings.tts_provider}, "image_provider": j.settings.image_provider,
                 "levels": {"read": sum(t.level is Level.READ for t in j.tools.all()), "confirm": sum(t.level is Level.CONFIRM for t in j.tools.all()),
                            "trust_eligible": [t.name for t in j.tools.all() if t.trust_eligible]}}
+
+    # -- the user's own API keys (only this UI reaches these; a key is never sent back) --------
+    @app.get("/api/providers")
+    async def get_providers():
+        return byok.listing(j.db)
+
+    @app.post("/api/providers/{pid}")
+    async def save_provider(pid: str, body: ProviderIn):
+        models = await byok.save(j, pid, body.key, body.base_url)
+        await j.switch_model()  # a replaced key takes effect at once
+        return {"models": models, **byok.listing(j.db)}
+
+    @app.post("/api/providers/{pid}/use")
+    async def use_provider(pid: str, body: ModelIn):
+        await byok.use(j, pid, body.model)
+        await j.switch_model()
+        return byok.listing(j.db)
+
+    @app.delete("/api/providers/active")
+    async def provider_off():
+        byok.off(j)
+        await j.switch_model()
+        return byok.listing(j.db)
+
+    @app.delete("/api/providers/{pid}")
+    async def forget_provider(pid: str):
+        byok.forget(j, pid)
+        await j.switch_model()
+        return byok.listing(j.db)
 
     @app.get("/api/settings")
     async def get_settings():

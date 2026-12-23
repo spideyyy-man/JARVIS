@@ -628,6 +628,10 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   keys, minimise/maximise, "take a screenshot", "show numbers" then "click 5" (Windows accessibility names; a click-through
   overlay for 30 s), "say that again", battery, "what can you do", "take a note ..." / "read my notes". Closing and sending
   need a recognised voice when "only me" is on. Not seen on the owner's screen or tried with real speech.
+- **Bring your own key** (2026-12-23, `byok.py`, `tests/test_byok.py`): Settings > "AI provider". Keys only in the OS
+  keyring (`byok:<id>`), bound to their address; the DB holds provider, address, model. A hosted OpenAI-compatible
+  provider is named `cloud` (team mode, no local-model shortcuts), goes first in the chain, the local model and rule
+  engine stay as fallback. No tool can change it. Not tried against a real hosted service.
 - **Research** (2026-12-23, `research` in `tools/research.py`, `tests/test_research_tool.py`): "find out ...", "check the
   internet for ...", "find information about ..." searches, reads the top 4 pages (relevant paragraphs only; a site that
   refuses contributes its search summary, labelled), makes one model call and lists the sources. Model-written links are
