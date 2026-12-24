@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, Eye, FolderLock, History, LayoutGrid, Mic, ScrollText, ShieldCheck, ShieldQuestion, Zap } from "lucide-react";
+import { Cpu, FolderLock, History, LayoutGrid, Mic, ScrollText, ShieldCheck, ShieldQuestion, Zap } from "lucide-react";
 import { api } from "../api";
 import type { DoctorResult, VoiceSettings } from "../api";
 import { errText, useApi, useStore, voice as voiceEngine } from "../store";
@@ -22,6 +22,8 @@ function useVoices(): SpeechSynthesisVoice[] {
   }, []);
   return voices;
 }
+
+const TABS = [["voice", "Voice"], ["model", "Model"], ["permissions", "Permissions"], ["activity", "Activity"], ["more", "More"]] as const;
 
 export function SettingsScreen() {
   const allPages = useAllPages();
@@ -49,6 +51,7 @@ export function SettingsScreen() {
     }
   };
   const voices = useVoices();
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("voice");
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState("");
   const [wake, setWake] = useState<string | null>(null);
@@ -78,131 +81,27 @@ export function SettingsScreen() {
 
   return (
     <>
-      <ScreenHead title="Settings and Permissions" sub="What JARVIS may do on its own, what needs your approval, and a record of everything it did." />
+      <ScreenHead title="Settings" sub="JARVIS reads on its own, and asks before it changes anything." />
+      <div className="tabs" role="tablist" aria-label="Settings sections">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`tab-${id}`}>{label}</button>
+        ))}
+      </div>
       {err && <div className="banner error-text" role="alert" data-testid="settings-error">{err}</div>}
       {saved && <div className="note note-success" role="status" data-testid="settings-saved">{saved}</div>}
-      <div className="grid">
-        <Panel className="s12" title="Layout" icon={<LayoutGrid size={14} />} testid="layout">
-          <div className="row between cap-row">
-            <div><b style={{ textTransform: "none" }}>Show all pages</b><div className="soft">Off: just the assistant and these settings. On: the full workspace (agents, coding, knowledge, research, automation…) - best with a bigger window.</div></div>
-            <Switch checked={allPages} label="Show all pages" onChange={(v) => { setAllPages(v); location.hash = v ? "#/home" : "#/assistant"; }} />
-          </div>
-          <div className="row between cap-row" data-testid="core3d-setting">
-            <div><b style={{ textTransform: "none" }}>3D core</b><div className="soft">
-              An animated 3D core on the assistant screen instead of the flat orb. Drawn by the graphics chip (WebGL) at up to 30 frames a second, and paused while the window is minimised.
-              {!webgl ? " WebGL is not available here, so the flat orb stays." : reducedMotion ? " Reduced motion is on in Windows: the core stays still and only changes colour." : ""}
-            </div></div>
-            <Switch checked={core3d && webgl} label="3D core" disabled={!webgl} onChange={setCore3D} />
-          </div>
-        </Panel>
-        <Panel className="s4 stretch" title="Level 1 · Read" icon={<Eye size={14} />} testid="level-read">
-          <div className="stat"><b>{s?.levels.read ?? "—"}</b><span className="dim">tools</span></div>
-          <p className="soft">Inspects information and never modifies anything. Runs automatically.</p>
-        </Panel>
-        <Panel className="s4 stretch" title="Level 2 · Confirm" icon={<ShieldQuestion size={14} />} testid="level-confirm">
-          <div className="stat"><b>{s?.levels.confirm ?? "—"}</b><span className="dim">tools</span></div>
-          <p className="soft">Changes something. JARVIS prepares the action, shows exactly what will happen, and waits for your approval.</p>
-        </Panel>
-        <Panel className="s4 stretch" title="Level 3 · Trusted automation" icon={<Zap size={14} />} testid="level-trusted">
-          <div className="stat"><b>{s?.trusted_tools.length ?? "—"}</b><span className="dim">of {s?.levels.trust_eligible.length ?? "—"} eligible allowlisted</span></div>
-          <p className="soft">Only low-risk Confirm tools can be allowlisted. Deleting, overwriting, running commands and committing can never be.</p>
-        </Panel>
-
-        <Panel className="s12" title="Capabilities" icon={<ShieldQuestion size={14} />} testid="capabilities">
-          <p className="soft">High-impact abilities. All are off until you switch them on here; JARVIS cannot switch them on itself. Even when on, every click, keystroke and form entry still waits for your approval.</p>
-          {Object.entries(s?.capabilities ?? {}).map(([name, c]) => (
-            <div key={name} className="row between cap-row" data-testid="capability" data-cap={name}>
-              <div><b>{name.replace(/_/g, " ")}</b><div className="soft">{c.description}</div></div>
-              <Switch checked={c.enabled} label={`Allow ${name.replace(/_/g, " ")}`} onChange={(v) => void put({ capabilities: { [name]: v } }, `${name.replace(/_/g, " ")} ${v ? "enabled" : "disabled"}.`)} />
-            </div>
-          ))}
-        </Panel>
-
-        <Panel className="s6" title="Behaviour" icon={<Zap size={14} />} testid="behaviour">
-          {s && (
-            <div className="col" style={{ gap: 0 }}>
-              {([["fast_path", "Instant answers for simple commands", "When a model is configured, recognisable commands (“turn the volume up”) skip it and run immediately."],
-                 ["auto_continue", "Continue a task after I approve", "After you approve or deny a step, JARVIS picks the task back up instead of stopping."],
-                 ["auto_memory", "Learn from what I say", "Remembers lasting facts you state in passing (“I prefer…”, “my manager is…”). Review them in Knowledge."]] as const).map(([key, title, desc]) => (
-                <div key={key} className="row between cap-row" data-testid="behaviour-row" data-key={key}>
-                  <div><b style={{ textTransform: "none" }}>{title}</b><div className="soft">{desc}</div></div>
-                  <Switch checked={s.behavior[key]} label={title} onChange={(v) => void put({ behavior: { [key]: v } }, `${title}: ${v ? "on" : "off"}.`)} />
-                </div>
-              ))}
-              <dl className="kv" style={{ marginTop: 10 }}><dt>Agent mode</dt><dd className="num" data-testid="agent-mode">{s.agent_mode.active} <span className="dim">(configured: {s.agent_mode.configured})</span></dd></dl>
-              <div className="dim" style={{ fontSize: 12 }}>flat = one agent with every tool (fewer model calls, best for a slow local model); team = orchestrator plus specialists with separated permissions. Set with JARVIS_AGENT_MODE.</div>
-            </div>
-          )}
-        </Panel>
-
-        <Panel className="s6" title="Diagnostics" icon={<Cpu size={14} />} testid="diagnostics"
-          actions={<button type="button" className="btn sm" disabled={docBusy} onClick={() => void runDoctor()} data-testid="run-doctor">{docBusy ? "Checking…" : "Run checks"}</button>}>
-          {!doc && !docBusy && <div className="dim">Checks this machine: the model (including whether it can call tools), screen reading, mouse/keyboard, browser, speech, calendar and email.</div>}
-          {docBusy && <div className="dim">Running. The model check can take a while on a CPU.</div>}
-          {docErr && <div className="error-text" role="alert">{docErr}</div>}
-          {doc?.map((r) => (
-            <div key={r.name} className={`note ${r.status === "fail" ? "note-error" : r.status === "warn" ? "note-warning" : "note-success"}`} data-testid="doctor-row" data-status={r.status}>
-              <b>{r.name}</b> <StatusBadge status={r.status === "ok" ? "ok" : r.status === "fail" ? "failed" : "pending"} />
-              <div className="soft">{r.detail}</div>
-              {r.fix && <div className="dim">Fix: {r.fix}</div>}
-            </div>
-          ))}
-        </Panel>
-
-        <Panel className="s12" title="Task approvals in effect" icon={<History size={14} />} testid="grants"
-          actions={(grants.data?.length ?? 0) > 0 ? <button type="button" className="btn danger sm" onClick={() => void api.revokeGrants().then(grants.reload)} data-testid="revoke-grants">Revoke all</button> : undefined}>
-          {(grants.data?.length ?? 0) === 0 ? <div className="dim">None. When you choose “Approve all … for this task”, that tool stops asking in that conversation for 30 minutes and appears here.</div> : (
-            <table className="table"><thead><tr><th>Tool</th><th>Conversation</th><th>Expires</th></tr></thead>
-              <tbody>{grants.data!.map((g) => <tr key={g.id} data-testid="grant-row"><td className="num">{g.tool}</td><td className="cell-clip">{g.title || g.conversation_id}</td><td className="num dim">{dateTime(g.expires)}</td></tr>)}</tbody></table>
-          )}
-        </Panel>
-
-        <Panel className="s8" title="Tool permissions" icon={<ShieldCheck size={14} />} testid="tool-permissions">
-          <Loading error={tools.error} loading={tools.loading} empty={!tools.data} />
-          {tools.data && (
-            <table className="table">
-              <thead><tr><th>Tool</th><th>Level</th><th>Used by</th><th>Run without asking</th></tr></thead>
-              <tbody>
-                {[...tools.data].sort((a, b) => (a.level === b.level ? a.name.localeCompare(b.name) : a.level === "confirm" ? -1 : 1)).map((t) => (
-                  <tr key={t.name} data-testid="tool-row" data-tool={t.name}>
-                    <td title={t.description}><span className="num">{t.name}</span></td>
-                    <td><span className={`badge ${t.level === "confirm" ? "amber" : "cyan"}`}>{t.level}</span></td>
-                    <td className="dim">{t.agents.join(", ") || "—"}</td>
-                    <td>
-                      {t.level === "read" ? <span className="dim">always (read-only)</span>
-                        : t.trust_eligible ? <Switch checked={t.trusted} label={`Run ${t.name} without asking`} onChange={(v) => toggleTrust(t.name, v)} />
-                        : <span className="dim">never - always asks</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Panel>
-
-        <div className="s4 col" style={{ gap: 14 }}>
-          <Panel title="Language model" icon={<Cpu size={14} />} testid="llm-settings">
-            <Loading error={settings.error} loading={settings.loading} empty={!s} />
-            {s && (
-              <>
-                <div className="chips">{s.llm.chain.map((p, i) => <span key={p.name} className={`badge ${i === 0 ? "cyan" : ""}`}>{i + 1}. {p.name} · {p.model}</span>)}</div>
-                {s.llm.degraded
-                  ? <div className="note note-warning" data-testid="llm-degraded">Running on the offline rule engine only. It handles a fixed set of requests and cannot reason. Set <span className="num">ANTHROPIC_API_KEY</span> (or a local model URL) and restart.</div>
-                  : <div className="note note-success">A language model is configured. The offline engine is the automatic fallback.</div>}
-                <dl className="kv"><dt>Embeddings</dt><dd className="num">{s.embedder}</dd><dt>Web search</dt><dd className="num">{s.search_provider}</dd><dt>Speech</dt><dd className="num" data-testid="speech-providers">stt {s.speech.stt} · tts {s.speech.tts}</dd><dt>Images</dt><dd className="num">{s.image_provider}</dd></dl>
-              </>
-            )}
-          </Panel>
-
-          <Panel title="File access" icon={<FolderLock size={14} />} testid="file-access">
-            <p className="soft">JARVIS can only see inside these folders. Credential files are never readable. Change with <span className="num">JARVIS_ALLOWED_ROOTS</span>.</p>
-            <div className="col num" style={{ gap: 3 }}>{(s?.allowed_roots ?? []).map((r) => <span key={r} data-testid="allowed-root">{r}</span>)}</div>
-            <dl className="kv"><dt>Data</dt><dd className="num">{s?.data_dir}</dd></dl>
-          </Panel>
-
+      <div className="grid settings">
+        {tab === "voice" && <>
           <Panel title="Voice" icon={<Mic size={14} />} testid="voice-settings">
             {s && (
               <div className="col" style={{ gap: 10 }}>
+                {s.voice_local && !s.voice_local.unavailable && (
+                  <label className="field"><span>Listen with</span>
+                    <select className="select" value={s.voice.engine ?? "local"} onChange={(e) => voice({ engine: e.target.value as VoiceSettings["engine"] })} data-testid="voice-engine">
+                      <option value="local">JARVIS on this computer (works offline)</option>
+                      <option value="browser">The browser (needs internet)</option>
+                    </select>
+                  </label>
+                )}
                 <form className="row" onSubmit={(e) => { e.preventDefault(); if (wake?.trim()) voice({ wake_word: wake.trim().toLowerCase() }); }}>
                   <label className="field grow"><span>Wake word</span><input className="input" value={wake ?? s.voice.wake_word} onChange={(e) => setWake(e.target.value)} data-testid="wake-word" /></label>
                   <button type="submit" className="btn" disabled={!wake?.trim() || wake.trim().toLowerCase() === s.voice.wake_word} data-testid="wake-save">Save</button>
@@ -212,14 +111,14 @@ export function SettingsScreen() {
                     {SPEECH_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}{l.code ? ` (${l.code})` : ""}</option>)}
                   </select>
                 </label>
-                {s.voice.language && !s.voice.language.startsWith("en") && (
+                {s.voice.language && s.voice.language !== "auto" && !s.voice.language.startsWith("en") && (
                   <p className="soft" data-testid="voice-language-note">
                     Say “Jarvis” as usual - it is also recognised when written in this language's script. JARVIS replies in the
                     language you use, but its local model is small: expect more mistakes than in English, and simple commands
                     like “volume up” work best in English. With no voice chosen below, one that speaks this language is used if Edge has it.
                   </p>
                 )}
-                <label className="field"><span>Voice</span>
+                <label className="field"><span>Browser voice</span>
                   <select className="select" value={s.voice.voice_name} onChange={(e) => voice({ voice_name: e.target.value })} data-testid="voice-name">
                     <option value="">Browser default</option>
                     {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
@@ -259,12 +158,69 @@ export function SettingsScreen() {
               </div>
             )}
           </Panel>
+        </>}
+        {tab === "model" && <>
+          <Panel title="Language model" icon={<Cpu size={14} />} testid="llm-settings">
+            <Loading error={settings.error} loading={settings.loading} empty={!s} />
+            {s && (
+              <>
+                <div className="chips">{s.llm.chain.map((p, i) => <span key={p.name} className={`badge ${i === 0 ? "cyan" : ""}`}>{i + 1}. {p.name} · {p.model}</span>)}</div>
+                {s.llm.degraded
+                  ? <div className="note note-warning" data-testid="llm-degraded">Running on the offline rule engine only. It handles a fixed set of requests and cannot reason. Set <span className="num">ANTHROPIC_API_KEY</span> (or a local model URL) and restart.</div>
+                  : <div className="note note-success">A language model is configured. The offline engine is the automatic fallback.</div>}
+                <dl className="kv"><dt>Embeddings</dt><dd className="num">{s.embedder}</dd><dt>Web search</dt><dd className="num">{s.search_provider}</dd><dt>Speech</dt><dd className="num" data-testid="speech-providers">stt {s.speech.stt} · tts {s.speech.tts}</dd><dt>Images</dt><dd className="num">{s.image_provider}</dd></dl>
+              </>
+            )}
+          </Panel>
           <Providers onChange={settings.reload} />
-
-          <BrowserConnector />
-        </div>
-
-        <Panel className="s12" title="Approval history" icon={<History size={14} />} testid="approval-history">
+        </>}
+        {tab === "permissions" && <>
+        <Panel title="Capabilities" icon={<ShieldQuestion size={14} />} testid="capabilities">
+          <p className="soft">High-impact abilities. All are off until you switch them on here; JARVIS cannot switch them on itself. Even when on, every click, keystroke and form entry still waits for your approval.</p>
+          {Object.entries(s?.capabilities ?? {}).map(([name, c]) => (
+            <div key={name} className="row between cap-row" data-testid="capability" data-cap={name}>
+              <div><b>{name.replace(/_/g, " ")}</b><div className="soft">{c.description}</div></div>
+              <Switch checked={c.enabled} label={`Allow ${name.replace(/_/g, " ")}`} onChange={(v) => void put({ capabilities: { [name]: v } }, `${name.replace(/_/g, " ")} ${v ? "enabled" : "disabled"}.`)} />
+            </div>
+          ))}
+        </Panel>
+        <Panel title="Tool permissions" icon={<ShieldCheck size={14} />} testid="tool-permissions">
+          <Loading error={tools.error} loading={tools.loading} empty={!tools.data} />
+          {tools.data && (
+            <table className="table">
+              <thead><tr><th>Tool</th><th>Level</th><th>Used by</th><th>Run without asking</th></tr></thead>
+              <tbody>
+                {[...tools.data].sort((a, b) => (a.level === b.level ? a.name.localeCompare(b.name) : a.level === "confirm" ? -1 : 1)).map((t) => (
+                  <tr key={t.name} data-testid="tool-row" data-tool={t.name}>
+                    <td title={t.description}><span className="num">{t.name}</span></td>
+                    <td><span className={`badge ${t.level === "confirm" ? "amber" : "cyan"}`}>{t.level}</span></td>
+                    <td className="dim">{t.agents.join(", ") || "—"}</td>
+                    <td>
+                      {t.level === "read" ? <span className="dim">always (read-only)</span>
+                        : t.trust_eligible ? <Switch checked={t.trusted} label={`Run ${t.name} without asking`} onChange={(v) => toggleTrust(t.name, v)} />
+                        : <span className="dim">never - always asks</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+        <Panel title="Task approvals in effect" icon={<History size={14} />} testid="grants"
+          actions={(grants.data?.length ?? 0) > 0 ? <button type="button" className="btn danger sm" onClick={() => void api.revokeGrants().then(grants.reload)} data-testid="revoke-grants">Revoke all</button> : undefined}>
+          {(grants.data?.length ?? 0) === 0 ? <div className="dim">None. When you choose “Approve all … for this task”, that tool stops asking in that conversation for 30 minutes and appears here.</div> : (
+            <table className="table"><thead><tr><th>Tool</th><th>Conversation</th><th>Expires</th></tr></thead>
+              <tbody>{grants.data!.map((g) => <tr key={g.id} data-testid="grant-row"><td className="num">{g.tool}</td><td className="cell-clip">{g.title || g.conversation_id}</td><td className="num dim">{dateTime(g.expires)}</td></tr>)}</tbody></table>
+          )}
+        </Panel>
+          <Panel title="File access" icon={<FolderLock size={14} />} testid="file-access">
+            <p className="soft">JARVIS can only see inside these folders. Credential files are never readable. Change with <span className="num">JARVIS_ALLOWED_ROOTS</span>.</p>
+            <div className="col num" style={{ gap: 3 }}>{(s?.allowed_roots ?? []).map((r) => <span key={r} data-testid="allowed-root">{r}</span>)}</div>
+            <dl className="kv"><dt>Data</dt><dd className="num">{s?.data_dir}</dd></dl>
+          </Panel>
+        </>}
+        {tab === "activity" && <>
+        <Panel title="Approval history" icon={<History size={14} />} testid="approval-history">
           <Loading error={history.error} loading={history.loading} empty={!history.data} />
           {history.data && history.data.length === 0 && <div className="empty">No actions have needed approval yet.</div>}
           {history.data && history.data.length > 0 && (
@@ -279,8 +235,7 @@ export function SettingsScreen() {
             </table>
           )}
         </Panel>
-
-        <Panel className="s12" title="Audit log" icon={<ScrollText size={14} />} testid="audit-log">
+        <Panel title="Audit log" icon={<ScrollText size={14} />} testid="audit-log">
           <Loading error={audit.error} loading={audit.loading} empty={!audit.data} />
           {audit.data && audit.data.length === 0 && <div className="empty">Nothing recorded yet.</div>}
           {audit.data && audit.data.length > 0 && (
@@ -296,6 +251,52 @@ export function SettingsScreen() {
             </table>
           )}
         </Panel>
+        </>}
+        {tab === "more" && <>
+        <Panel title="Behaviour" icon={<Zap size={14} />} testid="behaviour">
+          {s && (
+            <div className="col" style={{ gap: 0 }}>
+              {([["fast_path", "Instant answers for simple commands", "When a model is configured, recognisable commands (“turn the volume up”) skip it and run immediately."],
+                 ["auto_continue", "Continue a task after I approve", "After you approve or deny a step, JARVIS picks the task back up instead of stopping."],
+                 ["auto_memory", "Learn from what I say", "Remembers lasting facts you state in passing (“I prefer…”, “my manager is…”). Review them in Knowledge."]] as const).map(([key, title, desc]) => (
+                <div key={key} className="row between cap-row" data-testid="behaviour-row" data-key={key}>
+                  <div><b style={{ textTransform: "none" }}>{title}</b><div className="soft">{desc}</div></div>
+                  <Switch checked={s.behavior[key]} label={title} onChange={(v) => void put({ behavior: { [key]: v } }, `${title}: ${v ? "on" : "off"}.`)} />
+                </div>
+              ))}
+              <dl className="kv" style={{ marginTop: 10 }}><dt>Agent mode</dt><dd className="num" data-testid="agent-mode">{s.agent_mode.active} <span className="dim">(configured: {s.agent_mode.configured})</span></dd></dl>
+              <div className="dim" style={{ fontSize: 12 }}>flat = one agent with every tool (fewer model calls, best for a slow local model); team = orchestrator plus specialists with separated permissions. Set with JARVIS_AGENT_MODE.</div>
+            </div>
+          )}
+        </Panel>
+          <BrowserConnector />
+        <Panel title="Layout" icon={<LayoutGrid size={14} />} testid="layout">
+          <div className="row between cap-row">
+            <div><b style={{ textTransform: "none" }}>Show all pages</b><div className="soft">Off: just the assistant and these settings. On: the full workspace (agents, coding, knowledge, research, automation…) - best with a bigger window.</div></div>
+            <Switch checked={allPages} label="Show all pages" onChange={(v) => { setAllPages(v); location.hash = v ? "#/home" : "#/assistant"; }} />
+          </div>
+          <div className="row between cap-row" data-testid="core3d-setting">
+            <div><b style={{ textTransform: "none" }}>3D core</b><div className="soft">
+              An animated 3D core on the assistant screen instead of the flat orb. Drawn by the graphics chip (WebGL) at up to 30 frames a second, and paused while the window is minimised.
+              {!webgl ? " WebGL is not available here, so the flat orb stays." : reducedMotion ? " Reduced motion is on in Windows: the core stays still and only changes colour." : ""}
+            </div></div>
+            <Switch checked={core3d && webgl} label="3D core" disabled={!webgl} onChange={setCore3D} />
+          </div>
+        </Panel>
+        <Panel title="Diagnostics" icon={<Cpu size={14} />} testid="diagnostics"
+          actions={<button type="button" className="btn sm" disabled={docBusy} onClick={() => void runDoctor()} data-testid="run-doctor">{docBusy ? "Checking…" : "Run checks"}</button>}>
+          {!doc && !docBusy && <div className="dim">Checks this machine: the model (including whether it can call tools), screen reading, mouse/keyboard, browser, speech, calendar and email.</div>}
+          {docBusy && <div className="dim">Running. The model check can take a while on a CPU.</div>}
+          {docErr && <div className="error-text" role="alert">{docErr}</div>}
+          {doc?.map((r) => (
+            <div key={r.name} className={`note ${r.status === "fail" ? "note-error" : r.status === "warn" ? "note-warning" : "note-success"}`} data-testid="doctor-row" data-status={r.status}>
+              <b>{r.name}</b> <StatusBadge status={r.status === "ok" ? "ok" : r.status === "fail" ? "failed" : "pending"} />
+              <div className="soft">{r.detail}</div>
+              {r.fix && <div className="dim">Fix: {r.fix}</div>}
+            </div>
+          ))}
+        </Panel>
+        </>}
       </div>
     </>
   );

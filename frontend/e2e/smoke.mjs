@@ -195,6 +195,7 @@ try {
 
   // --- 10 Settings
   await goto("settings");
+  await page.click('[data-testid="tab-permissions"]');
   await page.waitForSelector('[data-testid="tool-row"]');
   const del = page.locator('[data-testid="tool-row"][data-tool="delete_path"]');
   check("settings: destructive tools cannot be allowlisted", /never/.test(await del.textContent()) && (await del.locator('[role="switch"]').count()) === 0);
@@ -202,9 +203,11 @@ try {
   await page.waitForSelector('[data-testid="settings-saved"]');
   check("settings: low-risk tool allowlisted for trusted automation", (await page.locator('[data-testid="tool-row"][data-tool="create_directory"] [role="switch"]').getAttribute("aria-checked")) === "true");
   await page.locator('[data-testid="tool-row"][data-tool="create_directory"] [role="switch"]').click();
+  await page.click('[data-testid="tab-activity"]');
   await page.waitForSelector('[data-testid="audit-row"]');
   const audit = await page.textContent('[data-testid="audit-log"]');
   check("settings: audit log records the approval decision", /organize_folder/.test(audit) && /approved/.test(audit));
+  await page.click('[data-testid="tab-permissions"]');
   const cap = page.locator('[data-testid="capability"][data-cap="screen_access"] [role="switch"]');
   check("settings: high-impact capabilities are off by default", (await page.locator('[data-testid="capability"] [role="switch"][aria-checked="true"]').count()) === 0 && (await page.locator('[data-testid="capability"]').count()) === 3);
   await cap.click();
@@ -212,14 +215,16 @@ try {
   await cap.click();
   await page.waitForFunction(() => document.querySelector('[data-testid="capability"][data-cap="screen_access"] [role="switch"]')?.getAttribute("aria-checked") === "false");
   check("settings: a capability can be switched on and off by the user", true);
-  check("settings: behaviour switches present", (await page.locator('[data-testid="behaviour-row"]').count()) === 3 && /team/.test(await page.textContent('[data-testid="agent-mode"]')));
   check("settings: task approval listed and revocable", (await page.locator('[data-testid="grant-row"]').count()) === 1);
   await page.click('[data-testid="revoke-grants"]');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="grant-row"]').length === 0);
+  await page.click('[data-testid="tab-more"]');
+  check("settings: behaviour switches present", (await page.locator('[data-testid="behaviour-row"]').count()) === 3 && /team/.test(await page.textContent('[data-testid="agent-mode"]')));
   await page.click('[data-testid="run-doctor"]');
   await page.waitForSelector('[data-testid="doctor-row"]', { timeout: 60000 });
   const doctor = await page.textContent('[data-testid="diagnostics"]');
   check("settings: diagnostics run and report on this machine", /Screen text recognition/.test(doctor) && /4821/.test(doctor) && /Language model/.test(doctor));
+  await page.click('[data-testid="tab-model"]');
   check("settings: degraded model state disclosed", await page.isVisible('[data-testid="llm-degraded"]'));
   await shot("10-settings");
 

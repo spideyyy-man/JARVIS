@@ -660,6 +660,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   those Tanglish samples bad); Kuyil reads them from CMUdict. Nothing downloads Indic Tiny: it was already in
   `~/.jarvis/models/tts/indic-tiny-tts-ta`. `speakable` says a
   path as "name in folder". Not heard by the owner inside JARVIS.
+- **Window layout** (2026-12-24, 0.1.14): with a conversation on screen the voice mark shrinks into one top row
+  (`.asst.has-log`); the Assistant's switches are gone (speaker button by the text box; "Listen with" is in Settings).
+  Settings has tabs Voice | Model | Permissions | Activity | More. Checked with screenshots of a throw-away instance at
+  460x704 and 1280x720, not on the owner's screen; `frontend/e2e/smoke.mjs` was updated for the tabs but not run.
+  Bump `jarvis.__version__` for every release, or the app keeps offering the update it already has.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

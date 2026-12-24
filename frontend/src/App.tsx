@@ -297,7 +297,7 @@ function SimpleTop({ screen, onApprovals }: { screen: string; onApprovals: () =>
       </a>
       <span className="grow" />
       {!connected && <span className="badge red" data-testid="ws-offline"><WifiOff size={12} /> offline</span>}
-      {llm?.degraded && <span className="badge amber" data-testid="offline-badge" title="No language model: only built-in commands work."><CloudOff size={12} /> basic</span>}
+      {llm?.degraded && <span className="badge amber" data-testid="offline-badge" title="No language model: only built-in commands work."><CloudOff size={12} /> no model</span>}
       {pending.length > 0 && (
         <button type="button" className="btn sm topbar-approvals has-pending" onClick={onApprovals} data-testid="approvals-button" aria-label={`${pending.length} pending approvals`}>
           <ShieldAlert size={14} /> <span className="count num" data-testid="approvals-count">{pending.length}</span>

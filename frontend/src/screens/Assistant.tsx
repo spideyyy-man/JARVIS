@@ -7,7 +7,6 @@ import { AssistantCore } from "../components/AssistantCore";
 import { Markdown } from "../components/Markdown";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskBar } from "../components/AskBar";
-import { Switch } from "../components/Panel";
 
 const CAPTION: Record<AssistantState, string> = {
   idle: "Standing by", listening: "Listening…", thinking: "Thinking…", speaking: "Speaking…", executing: "Working…", error: "Something went wrong",
@@ -50,7 +49,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [v.turns.length, v.reply, pending.length, v.interim]);
 
-  const saveVoice = async (patch: { speak_replies?: boolean; language?: string; engine?: "local" | "browser" }) => {
+  const saveVoice = async (patch: { speak_replies?: boolean; language?: string }) => {
     setSaveError("");
     voice.configure(patch);
     try {
@@ -63,8 +62,11 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   };
 
   const live = v.interim;
+  // the big voice mark greets an empty screen; once there is something to read it shrinks into one row
+  const talking = v.turns.length > 0 || !!v.reply || !!live || v.replyStreaming || pending.length > 0;
+  const armed = v.wakeMode || (v.local && !!vs?.wake_on_start);
   return (
-    <div className="asst" data-testid="assistant" data-phase={v.phase}>
+    <div className={`asst ${talking ? "has-log" : ""}`} data-testid="assistant" data-phase={v.phase}>
       <section className="asst-stage" data-testid="voice-stage">
         {/* the voice mark is the button: press it to talk, press again to stop */}
         <button type="button" className={`talk ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
@@ -75,9 +77,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
         <AskBar />
         {busy && <button type="button" className="btn sm" onClick={() => voice.interrupt()} data-testid="voice-stop"><Square size={12} /> Stop</button>}
         <div className="asst-chips">
-          <span className={`badge ${v.wakeMode || v.local ? "cyan" : ""}`} data-testid="wake-indicator" data-wake={v.wakeMode || v.local ? "armed" : "off"}>
-            <Ear size={12} /> {v.local ? `say “${wake}” · offline` : v.wakeMode ? `say “${wake}”` : "wake word off"}
-          </span>
+          {armed && <span className="badge cyan" data-testid="wake-indicator" data-wake="armed"><Ear size={12} /> say “{wake}”</span>}
           {!v.local && (
           <div className="seg" role="group" aria-label="Language">
             {LANGS.map((l) => (
@@ -97,15 +97,14 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       {saveError && <div className="error-text" role="alert">{saveError}</div>}
 
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
-        {v.turns.length === 0 && !v.reply && !live && (
-          <div className="asst-empty dim">
-            <p>Say <b>“{wake}”</b> or press the bars, then ask, in English or Tamil.</p>
+        {!talking && (
+          <div className="asst-empty">
+            <p className="dim">{armed ? <>Say <b>“{wake}”</b>, or press the bars.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press the bars, or type.</>}</p>
             <div className="asst-try" data-testid="try-chips">
               {TRY.map((t) => (
                 <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>
               ))}
             </div>
-            {!v.local && lang === "auto" && <p>Auto language: say <b>“Jarvis, Tamil”</b> or <b>“Vanakkam Jarvis”</b> to talk in Tamil, <b>“Jarvis, English”</b> to switch back. Typing in either language switches too.</p>}
           </div>
         )}
         {v.turns.map((t, i) => (
@@ -122,27 +121,10 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       <form className="asst-composer" onSubmit={(e) => { e.preventDefault(); voice.sendText(typed); setTyped(""); }}>
         <button type="button" className="btn icon ghost" onClick={() => voice.newSession()} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type a request…" aria-label="Type a request" data-testid="voice-typed" />
+        <button type="button" className="btn icon ghost" role="switch" aria-checked={speakReplies} aria-label="Speak replies" title={speakReplies ? "Replies are spoken. Press to mute." : "Replies are muted. Press to hear them."}
+          onClick={() => void saveVoice({ speak_replies: !speakReplies })} disabled={!v.ttsSupported}>{speakReplies ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
         <button type="submit" className="btn primary icon" disabled={!typed.trim()} aria-label="Send"><SendHorizontal size={15} /></button>
       </form>
-
-      <div className="asst-toggles">
-        {settings?.voice_local && !settings.voice_local.unavailable ? (
-          <label className="toggle-row">
-            <Switch checked={(vs?.engine ?? "local") === "local"} onChange={(on) => void saveVoice({ engine: on ? "local" : "browser" })} label="Offline listener" />
-            <span>Offline listener (“Jarvis”)</span>
-          </label>
-        ) : null}
-        {!v.local && (
-          <label className="toggle-row">
-            <Switch checked={v.wakeMode} onChange={(on) => voice.setWakeMode(on)} label="Wake word listening" disabled={!v.sttSupported} />
-            <span>Listen for “{wake}”</span>
-          </label>
-        )}
-        <label className="toggle-row">
-          <Switch checked={speakReplies} onChange={(on) => void saveVoice({ speak_replies: on })} label="Speak replies" disabled={!v.ttsSupported} />
-          <span>{speakReplies ? <Volume2 size={13} /> : <VolumeX size={13} />} Speak replies</span>
-        </label>
-      </div>
     </div>
   );
 }
