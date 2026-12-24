@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity, Bell, BookOpen, Bot, Code2, FlaskConical, Home as HomeIcon, Lock, MessageSquare, Mic, MonitorCog, Settings as SettingsIcon,
-  ShieldAlert, ShieldCheck, Sparkles, Workflow, X, WifiOff, CloudOff, Cpu,
+  Brain, ShieldAlert, ShieldCheck, Sparkles, Workflow, X, WifiOff, CloudOff, Cpu,
 } from "lucide-react";
 import { api, type CapabilityInstallRequest } from "./api";
 import { dismissToast, setState, usePendingApprovals, useAssistantState, useStore } from "./store";
@@ -20,6 +20,7 @@ import { Knowledge } from "./screens/Knowledge";
 import { Research } from "./screens/Research";
 import { Automation } from "./screens/Automation";
 import { SettingsScreen } from "./screens/Settings";
+import { Memory } from "./screens/Memory";
 
 const NAV = [
   { id: "assistant", label: "Assistant", icon: Sparkles },
@@ -214,7 +215,7 @@ export function App() {
   const pending = usePendingApprovals();
   const allPages = useAllPages();
   // Default: just the assistant and Settings. "Show all pages" (Settings) brings back the full workspace.
-  const screen = allPages ? (NAV.some((n) => n.id === route[0]) ? route[0] : "assistant") : route[0] === "settings" ? "settings" : "assistant";
+  const screen = allPages ? (NAV.some((n) => n.id === route[0]) ? route[0] : "assistant") : route[0] === "settings" || route[0] === "memory" ? route[0] : "assistant";
 
   useEffect(() => {
     if (!location.hash) history.replaceState(null, "", "#/assistant");
@@ -236,7 +237,7 @@ export function App() {
       <div className="simple-shell" data-screen={screen}>
         <SimpleTop screen={screen} onApprovals={() => setTray(true)} />
         <main className="simple-main" data-testid={`screen-${screen}`} key={screen}>
-          {screen === "settings" ? <SettingsScreen /> : <Assistant listen={route[1] === "listen"} />}
+          {screen === "settings" ? <SettingsScreen /> : screen === "memory" ? <Memory /> : <Assistant listen={route[1] === "listen"} />}
         </main>
         {tray && <ApprovalTray onClose={() => setTray(false)} />}
         <Toasts onOpenApprovals={() => setTray(true)} />
@@ -302,7 +303,8 @@ function SimpleTop({ screen, onApprovals }: { screen: string; onApprovals: () =>
           <ShieldAlert size={14} /> <span className="count num" data-testid="approvals-count">{pending.length}</span>
         </button>
       )}
-      {screen === "settings" ? (
+      {screen === "assistant" && <a className="btn icon ghost" href="#/memory" aria-label="What I remember" data-testid="nav-memory"><Brain size={16} /></a>}
+      {screen !== "assistant" ? (
         <a className="btn icon ghost" href="#/assistant" aria-label="Back to the assistant" data-testid="nav-assistant"><X size={16} /></a>
       ) : (
         <a className="btn icon ghost" href="#/settings" aria-label="Settings" data-testid="nav-settings"><SettingsIcon size={16} /></a>

@@ -523,6 +523,8 @@ class Proactive:
                     start = datetime.now()
                     await asyncio.to_thread(events_between, ToolContext(self.app), start, start + timedelta(minutes=10))
                 self.check()
+                if self.app.settings.watch_agents:  # the desktop app: tests never look at the real machine
+                    await self.app.care.tick()
             except Exception as e:
                 self.app.db.notify("error", "Proactive check failed", str(e))
             await asyncio.sleep(self.interval)

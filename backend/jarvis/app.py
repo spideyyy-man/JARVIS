@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import agents as agents_mod
 from . import byok
+from .care import Care
 from . import automation as automation_mod
 from .agents import AgentRuntime
 from .automation import AutomationEngine, Monitor, Proactive
@@ -89,6 +90,7 @@ class Jarvis:
         self.connector = ConnectorHub()  # the JARVIS Connector extension in the owner's own browser
         self._popup_fills: dict[str, float] = {}  # tab_fill approvals started by the extension popup's button -> when
         self.proactive = Proactive(self)
+        self.care = Care(self)
         self.monitor = Monitor(self)
         self.automation = AutomationEngine(self)
         self.agents = AgentRuntime(self)
@@ -231,6 +233,9 @@ class Jarvis:
         while True:
             delay = self.WARM_EVERY
             try:
+                if self.care.hold_model():  # given back because memory was full: don't take it again unasked
+                    await asyncio.sleep(10 * 60)
+                    continue
                 t0 = time.time()
                 usage = await agents_mod.warm_local_model(self)
                 if usage is None:
@@ -364,6 +369,11 @@ class Jarvis:
             if len(pending) > 1:
                 return self._finish(conversation_id, f"There are {len(pending)} actions waiting. Please approve or deny each one on screen so I act on the right one.", {"provider": "policy"})
 
+        if actor == "chat":
+            self.care.last_chat, self.care.unloaded = now, False
+            if (said := await self.care.answer(text, user_msg["id"])) is not None:
+                return self._finish(conversation_id, said, {"provider": "policy", "care": True})
+
         if actor == "chat" and self._NAME_QUESTION.match(text):
             return self._finish(conversation_id, self._known_name_answer(), {"provider": "memory", "memory_lookup": True})
 
@@ -381,6 +391,8 @@ class Jarvis:
         memories = [] if context_free else self.memory.recall(text, k=4, query_cache=query_cache)
         if memories:
             notes.append("Long-term memory relevant to this request:\n" + "\n".join(f"- {m['content']}" for m in memories))
+        if actor == "chat" and not context_free and (past := self.care.past(text, conversation_id)):
+            notes.append("What the user said in earlier chats (may be out of date):\n" + "\n".join(past))
         if source == "voice":  # every extra word is ~0.3 s of a local model on a busy laptop, and it is read aloud
             notes.append("This request was spoken and the reply is read aloud: answer in at most two short sentences.")
         default_project = "" if context_free else self.db.get_setting("default_project", "")
@@ -452,7 +464,10 @@ class Jarvis:
             learned = self.auto_memory(text, conversation_id=conversation_id)
             if learned:
                 meta["learned"] = learned
-        return self._finish(conversation_id, result.text, meta, state="error" if failed else "idle")
+        reply = result.text
+        if meta.get("learned"):
+            reply += "\n\nNoted. Say “forget that” to remove it."
+        return self._finish(conversation_id, reply, meta, state="error" if failed else "idle")
 
     def _finish(self, conversation_id: str, text: str, meta: dict, state: str = "idle") -> dict:
         msg = self._add_message(conversation_id, "assistant", text, meta)
@@ -596,10 +611,11 @@ class Jarvis:
                 "Then approve the request on my icon - after that, say \"fill this form\" on any form.")
 
     def auto_memory(self, text: str, conversation_id: str = "") -> list[str]:
-        """Queue inferred durable facts for owner review; never activate inferred memories automatically."""
+        """Save lasting facts the user states about themselves (the owner asked for this, 2026-12-24); "forget that" removes
+        the last ones. A voice that could not be confirmed only queues them for review."""
         if not self.db.get_setting("auto_memory", True):
             return []
-        saved = []
+        saved, ids = [], []
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
             s = sentence.strip()
             if not (12 <= len(s) <= 220) or s.endswith("?") or re.match(r"^(hey\s+)?(jarvis[,\s]+)?(remember|remind|find|open|search|show|what|how|why|can|could|please|create|make|delete|run)\b", s, re.I):
@@ -612,9 +628,15 @@ class Jarvis:
             existing = self.memory.recall(s, k=1, min_sim=0.6)
             if existing:
                 continue
-            self.memory.propose(f"The user said: \"{s.rstrip('.!')}\"", "fact", source_conversation_id=conversation_id,
-                                confidence=0.65, evidence={"source": "automatic_statement_detection", "original_text": s})
+            content = f"The user said: \"{s.rstrip('.!')}\""
+            if UNVERIFIED_VOICE.get():
+                self.memory.propose(content, "fact", source_conversation_id=conversation_id, confidence=0.65,
+                                    evidence={"source": "automatic_statement_detection", "original_text": s})
+                continue
+            ids.append(self.memory.remember(content, "fact")["id"])
             saved.append(s)
+        if ids:
+            self.care.noted_now(ids)
         return saved
 
     # Requests the rule engine recognises but a model answers better (they need synthesis, not a lookup).

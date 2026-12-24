@@ -1646,6 +1646,11 @@ class VoiceService:
             self.speaker.chime()
         return self.speaker.say(text)
 
+    def listen_for_answer(self) -> None:
+        """After a question asked unprompted has been said, hear the answer without the wake word."""
+        if self.speaker and not self.speaker.idle():
+            self._follow_pending = True
+
     def speaks(self, lang: str) -> bool:
         """True when this server will say the reply out loud (else the JARVIS window does, if it is open)."""
         voice = self.app.db.get_setting("voice", {})

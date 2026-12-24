@@ -278,6 +278,7 @@ export const api = {
   },
   kbSearch: (query: string, space?: string, limit = 8) => req<{ query: string; results: KbResult[] }>("POST", "/api/knowledge/search", { query, space: space || null, limit }),
   kbDelete: (id: string) => req<unknown>("DELETE", `/api/knowledge/documents/${enc(id)}`),
+  overlay: () => req<{ offer: { question: string; choices: string[] } | null; problem: string }>("GET", "/api/overlay"),
   memory: () => req<MemoryItem[]>("GET", "/api/memory"),
   memoryProposals: () => req<MemoryProposal[]>("GET", "/api/memory/proposals"),
   reviewMemoryProposal: (id: string, decision: "approve" | "reject", note = "") => req<{ id: string; status: string }>("POST", `/api/memory/proposals/${enc(id)}/review`, { decision, note }),

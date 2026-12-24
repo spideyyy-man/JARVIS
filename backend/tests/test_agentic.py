@@ -255,21 +255,16 @@ def test_save_what_was_just_done_as_a_scheduled_workflow(jarvis, home):
     assert run(jarvis.automation.run(wf["id"]))["status"] == "succeeded"
 
 
-def test_auto_memory_queues_statements_until_owner_approval(jarvis):
+def test_auto_memory_saves_what_the_user_states_about_themselves(jarvis):
     run(jarvis.chat("By the way, I prefer answers in bullet points. My manager is Priya."))
     run(jarvis.chat("what is my computer doing?"))
     run(jarvis.chat("find my budget spreadsheet"))
     run(jarvis.chat("I prefer answers in bullet points."))  # duplicate
-    assert jarvis.memory.all() == []  # inferred knowledge is not active
-    pending = jarvis.memory.pending()
-    assert len(pending) == 2 and any("bullet points" in m["content"] for m in pending) and any("Priya" in m["content"] for m in pending)
-    assert jarvis.memory.recall("who is my manager") == []
-    approved = next(m for m in pending if "Priya" in m["content"])
-    jarvis.memory.review(approved["id"], "approve", "Owner approved")
+    assert len(jarvis.memory.all()) == 2
     assert "Priya" in jarvis.memory.recall("who is my manager")[0]["content"]
     jarvis.db.set_setting("auto_memory", False)
     run(jarvis.chat("I always work late on Fridays."))
-    assert len(jarvis.memory.pending()) == 1  # the other suggestion remains pending; disabled learning adds none
+    assert len(jarvis.memory.all()) == 2
 
 
 def test_flat_mode_does_the_job_in_two_model_calls_instead_of_four(home, tmp_path):

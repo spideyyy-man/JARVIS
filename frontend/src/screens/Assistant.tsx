@@ -6,6 +6,7 @@ import { errText, setState, usePendingApprovals, useStore, useVoice, voice } fro
 import { AssistantCore } from "../components/AssistantCore";
 import { Markdown } from "../components/Markdown";
 import { ApprovalCard } from "../components/ApprovalCard";
+import { AskBar } from "../components/AskBar";
 import { Switch } from "../components/Panel";
 
 const CAPTION: Record<AssistantState, string> = {
@@ -71,6 +72,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
           <AssistantCore state={state} following={v.local && v.localState === "following"} approval={pending.length > 0} timer={nextTimer} level={getLevel} />
         </button>
         <div className="asst-caption" data-testid="voice-caption">{CAPTION[state]}</div>
+        <AskBar />
         {busy && <button type="button" className="btn sm" onClick={() => voice.interrupt()} data-testid="voice-stop"><Square size={12} /> Stop</button>}
         <div className="asst-chips">
           <span className={`badge ${v.wakeMode || v.local ? "cyan" : ""}`} data-testid="wake-indicator" data-wake={v.wakeMode || v.local ? "armed" : "off"}>

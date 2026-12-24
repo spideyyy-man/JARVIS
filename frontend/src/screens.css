@@ -149,6 +149,11 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); }
 
 /* everyday skills: quick-try chips and running timers (Assistant screen) */
 .asst-try { display: grid; justify-items: center; gap: 2px; }
+.asst-problem { margin: 0; font-size: 13px; text-align: center; color: var(--amber, #d99a2b); }
+.asst-offer { display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 14px; }
+.asst-offer p { margin: 0; max-width: 42ch; }
+.memory-page { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.memory-page h1 { margin: 0; font-size: 18px; }
 .try-chip { font: inherit; font-size: 13.5px; color: var(--accent); background: none; border: 0; padding: 3px 6px; cursor: pointer; }
 .try-chip:hover { text-decoration: underline; }
 .timer-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }

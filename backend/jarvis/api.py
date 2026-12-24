@@ -328,6 +328,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 "activity": list(j.bus.activity)[-14:], "selftest": j.selftest.summary() if j.selftest else last,
                 "capabilities": j.capabilities(), "model": j.llm.current().name, "windows": len(j.bus._subscribers),
                 "projects": j.workspace.snapshot(),
+                "offer": {k: v for k, v in (j.care.current() or {}).items() if k in ("question", "choices")} or None,
+                "problem": j.care.problem(),
                 "sound": j.db.get_setting("voice", {}).get("speak_replies", True)}  # the icon's sound on/off button
 
     @app.get("/api/projects")

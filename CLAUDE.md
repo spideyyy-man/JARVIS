@@ -637,6 +637,12 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   refuses contributes its search summary, labelled), makes one model call and lists the sources. Model-written links are
   dropped. Most large sites refused the page fetch in a live check. Sign-ins: JARVIS holds no passwords - the browser's
   own password manager fills them and JARVIS clicks "Sign in" (not tried on a real login page); one-time codes stay manual.
+- **Looking after the owner** (2026-12-24, `care.py`, `tests/test_care.py`; the owner asked for it): memory >= 93% twice ->
+  the idle local model is unloaded, then "Should I close one?" (30 min apart; "stop asking" ends it). Apps are closed with
+  WM_CLOSE and only on the user's own words. Facts the user states are now saved at once ("forget that" undoes; an
+  unconfirmed voice still only proposes), questions about themselves see related past messages, "what did I say ...",
+  one follow-up per reminder, the morning summary after the first words of the day, a status line and answer buttons on the
+  icon and window, and a "What I remember" page. Not asked during full screen; calls are not detected.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

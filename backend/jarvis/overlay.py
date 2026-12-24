@@ -505,7 +505,9 @@ class Overlay:
         self.bar_text.pack(fill="x", padx=8)
         self.bar_line = tk.Canvas(b, width=BAR_W - 16, height=3, bg=LINE, highlightthickness=0)
         self.bar_line.pack(padx=8, pady=(5, 5))
-        row = tk.Frame(b, bg=BG)
+        row = self.bar_row = tk.Frame(b, bg=BG)
+        self.offer_row = tk.Frame(b, bg=BG)  # a question JARVIS asked: one button per answer, shown instead of Allow / Deny
+        self._offer_choices: list[str] = []
         row.pack(fill="x", padx=8, pady=(0, 7))
         self._button(row, "✓ Allow", lambda: self._decide_current(True), bg="#166534").pack(side="left")
         self._button(row, "✕ Deny", lambda: self._decide_current(False), bg="#7f1d1d").pack(side="left", padx=6)
@@ -531,8 +533,16 @@ class Overlay:
         waiting = [a for a in approvals if a["id"] not in self.deciding]
         if not waiting:
             self.current_approval = None
-            self.bar_fade.hide()
+            offer = (self.data or {}).get("offer")
+            if offer:
+                self._render_offer(offer)
+            else:
+                self.bar_fade.hide()
             return
+        if self._offer_choices:  # back from a question to an approval
+            self._offer_choices = []
+            self.offer_row.pack_forget()
+            self.bar_row.pack(fill="x", padx=8, pady=(0, 7))
         ap = waiting[0]
         self.current_approval = ap["id"]
         self._set_text("bar_title", self.bar_title, "Allow " + ap["tool"].replace("_", " ") + "?")
@@ -541,6 +551,28 @@ class Overlay:
         if not self.bar_fade.shown:
             self.bar_fade.show()
         self._place_bar()
+
+    def _render_offer(self, offer: dict):
+        if offer["choices"] != self._offer_choices:
+            self._offer_choices = offer["choices"]
+            for child in self.offer_row.winfo_children():
+                child.destroy()
+            for choice in offer["choices"]:  # one under another: app names can be long
+                self._button(self.offer_row, choice, lambda c=choice: self._choose(c)).pack(anchor="w", pady=1)
+            self.bar_row.pack_forget()
+            self.offer_row.pack(fill="x", padx=8, pady=(0, 7))
+        self._set_text("bar_title", self.bar_title, "JARVIS asks")
+        self._set_text("bar_text", self.bar_text, elide(offer["question"], 160))
+        if not self.bar_fade.shown:
+            self.bar_fade.show()
+        self._place_bar()
+
+    def _choose(self, text: str):
+        def go():
+            r = self.api.call("POST", "/api/chat", {"text": text, "conversation_id": self.conversation, "source": "text"}, timeout=60)
+            self.conversation = r.get("conversation_id", self.conversation)
+        self.bar_fade.hide()
+        self._bg(go, "sent")
 
     def _draw_bar_line(self):
         """An indeterminate progress line: a soft segment sliding back and forth while the action waits."""
@@ -786,7 +818,8 @@ class Overlay:
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()
-            self._set_text("note", self.note, timer or LABELS.get(state, state), fg=ACCENT if timer else MUTED)
+            problem = d.get("problem") or ""
+            self._set_text("note", self.note, timer or (elide(problem, 46) if problem else LABELS.get(state, state)), fg=AMBER if problem and not timer else ACCENT if timer else MUTED)
         self._place_panel()
 
     def _render_timers(self):  # countdowns tick every second in the status spot
