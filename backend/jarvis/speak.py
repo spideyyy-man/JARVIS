@@ -33,6 +33,10 @@ def speakable(md: str) -> str:
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"https?://\S+|file:///\S+", "link", t)
+    # a folder path is read out character by character: say only the last name
+    t = re.sub(r"\b[A-Za-z]:\\[^\s,;!?\"')]*", lambda m: m[0].rstrip("\\.").rsplit("\\", 1)[-1] + ("." if m[0].endswith(".") else ""), t)
+    t = re.sub(r"\s*(->|=>|→)\s*", " to ", t)
+    t = re.sub("[🀀-🫿☀-➿" + chr(0xFE0F) + "]", "", t)  # emoji and tick marks
     t = re.sub(r"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+", "", t)
     t = re.sub(r"(?m)^\s*\|?[\s:|-]{3,}\|?\s*$", "", t)
     t = t.replace("|", ", ")

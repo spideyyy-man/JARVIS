@@ -250,7 +250,7 @@ def test_tamil_is_written_by_the_tamil_model(tmp_path):
     english = FakeWhisper("base.en", "en", {}, "unused")
     tamil = FakeWhisper("small", "ta", {}, "ஸ்ரீரங்கம் கோவிலில்")
     text, lang, info = _listener(tmp_path, detector, english, tamil).transcribe(np.zeros(16000, "float32"))
-    assert (text, lang, info["model"]) == ("ஸ்ரீரங்கம் கோவிலில்", "ta", "small") and tamil.calls == [("ta", None)] and english.calls == []
+    assert (text, lang, info["model"]) == ("ஸ்ரீரங்கம் கோவிலில்", "ta", "small") and tamil.calls == [("ta", None)]  # the parallel English guess is thrown away
 
 
 def test_utterances_are_kept_locally_and_only_the_last_ones(tmp_path, monkeypatch):

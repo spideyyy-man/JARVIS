@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import concurrent.futures
 import contextlib
 import difflib
 import os
@@ -109,6 +110,7 @@ SEG_END_FRAMES = 6  # 0.48 s of quiet ends a speech segment
 SEG_MAX_FRAMES = 100  # 8 s: longer speech is conversation, not "Jarvis, <request>" (Tamil requests run longer than English)
 WAKE_START = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|yo)\W+)?(?:jarvis|jervis|jarvi|jarves|javis)\b\W*", re.I)
 FOLLOW_START = 0.6  # speech probability that starts a follow-up (stricter than VAD_START: no wake word to confirm it)
+PTT_TAIL_FRAMES = 3  # 0.24 s recorded after the talk key is released
 CHIME_FRAMES = 3  # 0.24 s after the wake word: the chime (speak.Speaker.chime, 0.18 s) is not the user's speech
 STALE_AFTER = 20.0  # s: a request heard this slowly is not acted on (on the laptop one took 912 s while the CPU was full)
 FAST_TEXT_LANGUAGES = {"en"}
@@ -328,6 +330,8 @@ class LocalListener:
         # well in ~2.5 s; small takes ~8 s but is needed for Tamil text. So base first, small only for Tamil.
         self.fast_size, self.accurate_idle, self.english_size = fast_size, accurate_idle, english_size
         self._english = None
+        self._pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="jarvis-stt")  # English decode, beside the language check
+        self._ptt_held = self._ptt_tail = 0
         self.keep_samples = True
         self.wake_on = True  # False: no wake-word work at all; only the shortcut, the Talk button and follow-ups listen
         self._accurate = None
@@ -770,7 +774,9 @@ class LocalListener:
     def _model(self, size: str):
         from faster_whisper import WhisperModel
 
-        return WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=self.threads, download_root=str(self.models_dir / "whisper"))
+        # the two that run side by side get 2 threads each: 1.9-2.3 s a request against 2.7-3.5 s one after the other (4 cores)
+        threads = min(2, self.threads) if size in (self.fast_size, self.english_size) else self.threads
+        return WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads, download_root=str(self.models_dir / "whisper"))
 
     def _english_model(self):
         if self._english is None:
@@ -1096,6 +1102,9 @@ class LocalListener:
                             # "hey jarvis what time..." in one go: keep what was already said (the wake phrase is
                             # removed from the text later), but count speech afresh from here
                             recording = list(seg) if trigger in ("wake word", "keyword", "personal") and seg else []
+                            if trigger == "push-to-talk":
+                                recording = [] if talking else list(pre)  # the first syllable beats the key press
+                                self._ptt_held = self._ptt_tail = 0
                             if vad:
                                 vad.reset_states()
                         pre.clear()
@@ -1110,8 +1119,12 @@ class LocalListener:
                     recording.append(frame)  # everything is kept; the chime only pauses the end-of-speech count
                     if self._trigger == "push-to-talk":
                         if self._ptt_active.is_set():
+                            self._ptt_held += 1
                             continue  # a deliberate pause is not the end: keep recording until the key is released
-                        if len(recording) >= 8:
+                        self._ptt_tail += 1
+                        if self._ptt_tail < PTT_TAIL_FRAMES:
+                            continue  # the last word is often still being said as the key comes up
+                        if self._ptt_held >= 5:  # 0.4 s: less is a slip of the finger
                             self._set("transcribing")
                             audio = np.concatenate(recording).astype(np.float32) / 32768.0
                             self._transcribe(audio)
@@ -1176,6 +1189,10 @@ class LocalListener:
         #    laptop mic as Malay or Indonesian and wrote gibberish (29% word errors on 28 test clips; 28/28 + 12/12 right
         #    when only English and Tamil are allowed).
         ta_share = 0.0
+        english = {"initial_prompt": VOCABULARY, "beam_size": ENGLISH_BEAM}
+        guess = None  # most requests are English: write it while the language is checked (wasted when it is Tamil)
+        if language not in self.languages and self.english_size and self._english is not None and getattr(self, "_last_lang", "") != "ta":
+            guess = self._pool.submit(lambda m=self._english: list(m.transcribe(audio, language="en", **{**opts, **english})[0]))
         if language in self.languages:
             detected, probability, lang = language, 1.0, language  # saves a model pass (~1-2 s on the busy laptop)
         else:
@@ -1215,7 +1232,7 @@ class LocalListener:
             segments = []
             no_speech, logprob = 0.0, 0.0  # Shruti does not expose Whisper-style confidence values
         elif lang == "en" and self.english_size:
-            model, model_used, extra = self._english_model(), self.english_size, {"initial_prompt": VOCABULARY, "beam_size": ENGLISH_BEAM}
+            model, model_used, extra = self._english_model(), self.english_size, english
         elif lang == "ta" and self.shruti_source and not shruti_attempted:
             model, model_used, extra = None, "shruti-tamil", {}
             try:
@@ -1242,7 +1259,10 @@ class LocalListener:
         else:
             model, model_used, extra = self._whisper, self.fast_size, ({"initial_prompt": VOCABULARY} if lang == "en" else {})
         if shruti_result is None:
-            segments = list(model.transcribe(audio, language=lang, **{**opts, **extra})[0])
+            if guess is not None and lang == "en" and model_used == self.english_size:
+                segments = guess.result()
+            else:
+                segments = list(model.transcribe(audio, language=lang, **{**opts, **extra})[0])
             text = " ".join(s.text.strip() for s in segments)
             no_speech = max((s.no_speech_prob for s in segments), default=1.0)
             logprob = min((s.avg_logprob for s in segments), default=-9.0)
