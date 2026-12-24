@@ -229,9 +229,9 @@ export function SettingsScreen() {
                   <input type="range" min={0.6} max={1.6} step={0.05} defaultValue={s.voice.rate} onMouseUp={(e) => voice({ rate: Number(e.currentTarget.value) })} onKeyUp={(e) => voice({ rate: Number(e.currentTarget.value) })} aria-label="Speaking rate" />
                 </label>
                 <label className="field"><span>Tamil voice (used by the offline listener)</span>
-                  <select className="select" value={s.voice.tamil_voice ?? "male"} onChange={(e) => voice({ tamil_voice: e.target.value as VoiceSettings["tamil_voice"] })} data-testid="tamil-voice">
-                    <option value="male">Male</option>
+                  <select className="select" value={s.voice.tamil_voice ?? "female"} onChange={(e) => voice({ tamil_voice: e.target.value as VoiceSettings["tamil_voice"] })} data-testid="tamil-voice">
                     <option value="female">Female</option>
+                    <option value="male">Male (Kuyil)</option>
                     <option value="mms">Older voice (slower)</option>
                   </select>
                 </label>

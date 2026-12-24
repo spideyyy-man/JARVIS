@@ -1469,7 +1469,7 @@ class VoiceService:
         s = self.app.settings
         voice = self.app.db.get_setting("voice", {})
         return make_engines(voice.get("local_tts") or s.local_tts, s.data_dir / "models", s.piper_voice, s.kokoro_voice,
-                            voice.get("tamil_voice") or "male")
+                            voice.get("tamil_voice") or "female")
 
     def set_engine(self) -> None:
         if self.speaker:

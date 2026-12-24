@@ -20,9 +20,19 @@ def test_tamil_voice_choice_and_english_words(tmp_path):
                  *(f"tts/indic-tiny-tts-ta/onnx/{n}.onnx" for n in ("text_encoder", "flow_decoder", "vocoder"))):
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / part).write_bytes(b"x")
-    assert names()[:2] == ["indic-male", "mms-ta"]
-    assert names(tamil="female")[:2] == ["indic-female", "mms-ta"]
+    assert names()[:2] == ["indic-female", "mms-ta"]
+    for part in ("config.json", "onnx/kuyil_acoustic.onnx", "pivo/onnx/conditioning.onnx", "pivo/onnx/vocoder_step.onnx"):
+        (tmp_path / "tts" / "kuyil" / part).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "tts" / "kuyil" / part).write_bytes(b"x")
+    assert names(tamil="male")[:2] == ["kuyil-male", "mms-ta"]
     assert names(tamil="mms")[0] == "mms-ta"
     voice = IndicTinyEngine(tmp_path, english=None)
     voice._words = {"chrome": "குரோம்"}
     assert voice.in_tamil_script("Chrome xyz A திற") == "குரோம் xyz A திற"
+
+
+def test_kuyil_reads_tamil_english_and_numbers():
+    from jarvis.kuyil_frontend import SYMBOLS, phonemize
+
+    phones = phonemize("Chrome-ல 10 file இருக்கு.")
+    assert phones and set(phones) <= set(SYMBOLS) and phones[-1] == "."

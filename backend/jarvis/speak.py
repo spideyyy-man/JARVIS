@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import json
 import os
 import queue
@@ -325,14 +326,14 @@ class MmsTamilEngine:
 
 
 class IndicTinyEngine(MmsTamilEngine):
-    """Tamil with Indic Tiny TTS (22.5M parameters, CC-BY-4.0, <models>/tts/indic-tiny-tts-ta): a female and a male
-    voice. On the owner's laptop 4-6x faster than real time, and Whisper misread 4-7% of its characters against 16% for
+    """Tamil with Indic Tiny TTS (22.5M parameters, CC-BY-4.0, <models>/tts/indic-tiny-tts-ta), the female voice (the
+    owner's pick). On the owner's laptop faster than real time, and Whisper misread 7% of its characters against 16% for
     MMS. Only config.json, the three ONNX graphs and the word list are read; the folder's own code is never run.
     English words are written in Tamil script from that word list, so one voice says the whole Tanglish sentence."""
     RATE = 24000
     OWN_WORDS = {"jarvis": "ஜார்விஸ்", "notepad": "நோட்பேட்", "ok": "ஓகே"}
 
-    def __init__(self, folder: Path, voice: str = "male", english=None):
+    def __init__(self, folder: Path, voice: str = "female", english=None):
         super().__init__(folder, english)
         self.voice, self.name = voice, f"indic-{voice}"
         self._graphs = self._cfg = self._words = None
@@ -424,6 +425,70 @@ class IndicTinyEngine(MmsTamilEngine):
         return np.clip(out[cut:-cut] / np.maximum(weight[cut:-cut], 1e-11), -1, 1).astype(np.float32)
 
 
+class KuyilEngine:
+    """Tamil and Tanglish with Kuyil 1.4M (male; CC-BY-4.0, ~6 MB of ONNX in <models>/tts/kuyil): the owner's pick of the
+    male voices (2026-12-24). One voice says the English words itself. 16 kHz; 1.7-3x real time on the busy laptop.
+    Vocoder loop as in Kuyil's resynth.py (PiVo's FARGAN). shortcut: the model takes no speaking rate, so it is ignored."""
+    name = "kuyil-male"
+    langs = ("ta",)
+    RATE = 16000
+    STATES = {"memory": 256, "gru1": 160, "gru2": 128, "gru3": 128, "frame_state": 164}
+    GRAPHS = ("onnx/kuyil_acoustic.onnx", "pivo/onnx/conditioning.onnx", "pivo/onnx/vocoder_step.onnx")
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self._graphs = self._cfg = None
+        self._lock = threading.Lock()
+
+    def available(self) -> bool:
+        import importlib.util
+
+        return all((self.folder / f).is_file() for f in ("config.json", *self.GRAPHS)) and all(
+            importlib.util.find_spec(m) is not None for m in ("onnxruntime", "cmudict", "uraikal"))
+
+    def display(self) -> str:
+        return "Kuyil Tamil (male)"
+
+    def _load(self):
+        with self._lock:
+            if self._graphs is None:
+                import onnxruntime as ort
+
+                so = ort.SessionOptions()
+                so.intra_op_num_threads = 1  # the vocoder is thousands of tiny steps: more threads only add waiting
+                self._cfg = json.loads((self.folder / "config.json").read_text(encoding="utf-8"))
+                self._graphs = [ort.InferenceSession(str(self.folder / f), so, providers=["CPUExecutionProvider"]) for f in self.GRAPHS]
+        return self._graphs, self._cfg
+
+    def wav(self, text: str, lang: str, rate: float) -> bytes:
+        import numpy as np
+
+        from .kuyil_frontend import phonemize
+
+        phones = phonemize(tamil_speakable(text))
+        if not phones:
+            return _wav_bytes(np.zeros(1, np.float32), self.RATE)
+        (acoustic, conditioning, step), cfg = self._load()
+        ids = [cfg["symbols"].index(p) for p in ["<bos>", *phones, "<eos>"]]
+        feats = acoustic.run(None, {"tokens": np.array([ids], np.int64), "voice": np.array([cfg["voices"].index("male")], np.int64)})[0][0]
+        ctx = np.concatenate([feats[:1], feats, feats[-1:]])[None].astype(np.float32)
+        periods = np.rint(256 / 2 ** (np.clip(ctx[..., 18], -10, 10) + 1.5)).clip(32, 255).astype(np.int64)
+        cond = conditioning.run(None, {"features": ctx, "periods": periods})[0][0]
+        state = {k: np.zeros((1, n), np.float32) for k, n in self.STATES.items()}
+        pieces = []
+        for k in range(len(feats)):
+            for s in range(4):
+                out = step.run(None, {"conditioning": cond[k:k + 1, 80 * s:80 * (s + 1)], "period": periods[:, k + 1], **state})
+                state = dict(zip(self.STATES, out[1:]))
+                pieces.append(out[0][0])
+        samples = np.concatenate(pieces)
+        last = 0.0
+        for i in range(len(samples)):  # de-emphasis
+            last = samples[i] + 0.85 * last
+            samples[i] = last
+        return _wav_bytes(np.clip(samples, -1, 1), self.RATE)
+
+
 class WindowsEngine:
     """Windows' own voices (WinRT SpeechSynthesis): instant, but robotic. Used for languages the neural voice does
     not speak (a Tamil voice installed in Windows would be picked up here)."""
@@ -488,7 +553,7 @@ class WindowsEngine:
         return self._loop.run_until_complete(run())
 
 
-def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac-medium", kokoro_voice: str = "af_heart", tamil: str = "male") -> list:
+def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac-medium", kokoro_voice: str = "af_heart", tamil: str = "female") -> list:
     """The chosen engine first, then the Tamil voice, then Windows' voices for whatever they cannot speak. Missing models
     are skipped."""
     tts = Path(models_dir) / "tts"
@@ -498,8 +563,8 @@ def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac
                "windows": WindowsEngine()}
     ta = ["mms-ta"]
     if tamil in ("female", "male"):  # first; MMS stays as the fallback
-        engines["indic"] = IndicTinyEngine(tts / "indic-tiny-tts-ta", tamil)
-        ta.insert(0, "indic")
+        engines["ta"] = IndicTinyEngine(tts / "indic-tiny-tts-ta") if tamil == "female" else KuyilEngine(tts / "kuyil")
+        ta.insert(0, "ta")
     order = [choice, *ta, "windows"] if choice in engines and choice not in ("windows", "mms-ta") else [*ta, "windows"]
     chosen = [engines[n] for n in order if engines[n].available()]
     for e in chosen:
@@ -704,6 +769,11 @@ KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/mode
 
 
 MMS_TAMIL_URL = "https://huggingface.co/willwade/mms-tts-multilingual-models-onnx/resolve/main/tam/"
+KUYIL_URL = "https://huggingface.co/zhagaramlabs/kuyil-1.4m/resolve/main/"
+KUYIL_FILES = {"config.json": "7d75621be85d224f6d828fdfc51d23e14249ac2df28cd745c3c242a6b7d0a8b1",
+               "onnx/kuyil_acoustic.onnx": "0efa22aa73f08740ecb476aeb88bd754fa5040db3baaf325b6a0e7a7e249073e",
+               "pivo/onnx/conditioning.onnx": "b184d45ce06e6d9caec94430b6e07e5f7315ecd584c5c3980290a9b5286d2998",
+               "pivo/onnx/vocoder_step.onnx": "6f8ea48ebadbc7b737e5999ce7393619d7aa33b5b643ff48c5ebbcc3bc62b611"}
 
 
 def download_voices(dest: Path, kokoro: bool = False, tamil: bool = True, log=print) -> bool:
@@ -714,6 +784,7 @@ def download_voices(dest: Path, kokoro: bool = False, tamil: bool = True, log=pr
     files = [(PIPER_URL + "en_US-lessac-medium.onnx", "en_US-lessac-medium.onnx"), (PIPER_URL + "en_US-lessac-medium.onnx.json", "en_US-lessac-medium.onnx.json")]
     if tamil:
         files += [(MMS_TAMIL_URL + "tokens.txt", "mms-tam/tokens.txt"), (MMS_TAMIL_URL + "model.onnx", "mms-tam/model.onnx")]
+        files += [(KUYIL_URL + name, "kuyil/" + name) for name in KUYIL_FILES]
     if kokoro:
         files += [(KOKORO_URL + "kokoro-v1.0.int8.onnx", "kokoro-v1.0.int8.onnx"), (KOKORO_URL + "voices-v1.0.bin", "voices-v1.0.bin")]
     dest.mkdir(parents=True, exist_ok=True)
@@ -730,6 +801,10 @@ def download_voices(dest: Path, kokoro: bool = False, tamil: bool = True, log=pr
                 with open(tmp, "wb") as f:
                     for chunk in r.iter_bytes(1 << 20):
                         f.write(chunk)
+                want = KUYIL_FILES.get(name.removeprefix("kuyil/")) if name.startswith("kuyil/") else None
+                if want and hashlib.sha256(tmp.read_bytes()).hexdigest() != want:
+                    tmp.unlink()
+                    raise ValueError("checksum mismatch")
                 tmp.replace(path)
             log(f"   {name}: ok")
         except Exception as e:  # noqa: BLE001
