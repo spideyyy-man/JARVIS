@@ -81,6 +81,68 @@ class CapabilityManager:
             if column not in existing:
                 app.db.execute(f"ALTER TABLE capability_requests ADD COLUMN {column} {ddl}")
 
+        self.recover_interrupted_installs()
+
+    def recover_interrupted_installs(self) -> int:
+        """Fail closed after a crash; never infer that an interrupted install is usable."""
+        rows = self.app.db.query("SELECT id FROM capability_requests WHERE status='installing'")
+        if not rows:
+            return 0
+        root = (Path(self.app.settings.data_dir) / "capabilities").resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        for row in rows:
+            request_id = row["id"]
+            target = root / request_id
+            if target.exists() and not target.is_symlink():
+                resolved = target.resolve()
+                if resolved.parent == root:
+                    shutil.rmtree(resolved, ignore_errors=True)
+            for partial in root.glob(f".{request_id}-*"):
+                if partial.is_dir() and not partial.is_symlink() and partial.resolve().parent == root:
+                    shutil.rmtree(partial, ignore_errors=True)
+            self.app.db.execute(
+                "UPDATE capability_requests SET status='failed', install_log=? WHERE id=? AND status='installing'",
+                ("Interrupted by JARVIS shutdown or crash; partial files cleaned. Re-approval is required.", request_id))
+        return len(rows)
+
+    def uninstall(self, request_id: str, *, confirm: bool) -> dict:
+        """Remove only this request's JARVIS-managed install directory after explicit confirmation."""
+        if confirm is not True:
+            raise ValueError("Explicit confirmation is required to uninstall this capability")
+        row = self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
+        if not row:
+            raise KeyError(request_id)
+        if row["status"] != "installed":
+            raise ValueError("Only a completed managed installation can be uninstalled")
+        runtime = self.app.db.one("SELECT status FROM capability_runtimes WHERE request_id=?", (request_id,))
+        if runtime and runtime["status"] in {"starting", "running", "stopping"}:
+            raise ValueError("Stop the isolated runtime before uninstalling this capability")
+        root = (Path(self.app.settings.data_dir) / "capabilities").resolve()
+        expected = root / request_id
+        if not row["install_path"]:
+            raise ValueError("Recorded install path is missing")
+        original = Path(row["install_path"])
+        if original.is_symlink():
+            raise ValueError("Refusing to uninstall through a symbolic link")
+        recorded = original.resolve(strict=True)
+        if recorded != expected or recorded.parent != root:
+            raise ValueError("Recorded install path is outside the managed capability store")
+        if not recorded.is_dir():
+            raise ValueError("Managed install directory is missing; reconcile its state before uninstalling")
+        shutil.rmtree(recorded)
+        self.app.db.execute(
+            "UPDATE capability_requests SET status='uninstalled', install_path='', install_log=? WHERE id=? AND status='installed'",
+            ("Uninstalled from JARVIS-managed storage after owner confirmation.", request_id))
+        for capability_row in self.app.db.query(
+                "SELECT id, metadata FROM capabilities WHERE kind='python_package' AND source='PyPI'"):
+            metadata = capability_row.get("metadata") or {}
+            if metadata.get("install_path") == str(expected):
+                self.app.db.execute("DELETE FROM capabilities WHERE id=?", (capability_row["id"],))
+        self.app.audit.record(actor="user", tool="capability.uninstall", level="confirm",
+                              decision="uninstalled", args={"request_id": request_id},
+                              outcome="uninstalled", detail="Removed only the JARVIS-managed package directory.")
+        return self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
+
     def _upsert(self, item: dict) -> None:
         old = self.app.db.one(
             "SELECT id FROM capabilities WHERE kind=? AND source=? AND name=?",

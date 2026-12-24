@@ -54,6 +54,14 @@ class CapabilityDecisionIn(BaseModel):
     note: str = ""
 
 
+class CapabilityUninstallIn(BaseModel):
+    confirm: bool = False
+
+
+class CapabilityRuntimeStartIn(BaseModel):
+    module: str
+
+
 class DecideIn(BaseModel):
     approve: bool
     scope: str = "once"  # "task": also approve this tool for the rest of this conversation's task (30 min)
@@ -499,6 +507,39 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             raise HTTPException(502, str(e))
         except Exception:
             raise HTTPException(502, "Installation failed; inspect the capability request status and audit log")
+
+    @app.post("/api/capabilities/requests/{request_id}/uninstall")
+    async def capability_uninstall(request_id: str, body: CapabilityUninstallIn):
+        try:
+            return await asyncio.to_thread(j.capabilities_manager.uninstall, request_id, confirm=body.confirm)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        except Exception:
+            raise HTTPException(500, "Uninstall failed; inspect the capability request status and audit log")
+
+    @app.get("/api/capabilities/runtimes")
+    async def capability_runtimes():
+        return j.capability_runtime_manager.list()
+
+    @app.post("/api/capabilities/requests/{request_id}/runtime/start")
+    async def capability_runtime_start(request_id: str, body: CapabilityRuntimeStartIn):
+        try:
+            return await j.capability_runtime_manager.start(request_id, body.module)
+        except KeyError:
+            raise HTTPException(404, "Capability request not found")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        except RuntimeError as e:
+            raise HTTPException(503, f"Isolated runtime could not start: {str(e)[:500]}")
+
+    @app.post("/api/capabilities/requests/{request_id}/runtime/stop")
+    async def capability_runtime_stop(request_id: str):
+        try:
+            return await j.capability_runtime_manager.stop(request_id)
+        except KeyError:
+            raise HTTPException(404, "Capability runtime not found")
 
     # -- approvals / audit / settings ----------------------------------------------------
     @app.get("/api/approvals")

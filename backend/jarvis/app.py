@@ -24,6 +24,7 @@ from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_cont
 from .security import AuditLog, PathGuard, looks_secret
 from .connector import ConnectorHub
 from .capabilities import CapabilityManager
+from .capability_runtime_manager import CapabilityRuntimeManager
 from .tools import browser, capability, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
 from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
@@ -82,6 +83,7 @@ class Jarvis:
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
         self.capabilities_manager = CapabilityManager(self)
+        self.capability_runtime_manager = CapabilityRuntimeManager(self)
         system.register(self.tools)
         files.register(self.tools, self)
         coding.register(self.tools, self)
@@ -223,6 +225,7 @@ class Jarvis:
             await asyncio.sleep(delay)
 
     async def stop(self) -> None:
+        await self.capability_runtime_manager.stop_all()
         for name in ("_warm_task", "_timer_task"):
             task = getattr(self, name, None)
             if task:
