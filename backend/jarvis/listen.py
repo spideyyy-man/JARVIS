@@ -131,6 +131,9 @@ FRAME_S = FRAME / RATE
 
 
 # -- pieces that are pure logic (unit-tested without a microphone or models) ------------------------------------------
+RETRY_FIRST, RETRY_LAST = 10.0, 300.0  # seconds before listening is restarted after a crash (doubles up to the last)
+
+
 class Endpointer:
     """Decides when an utterance has started and ended from per-frame loudness (RMS of int16 samples).
 
@@ -343,6 +346,7 @@ class LocalListener:
         self._trigger = ""
         self._last_lang: str | None = None
         self._thread: threading.Thread | None = None
+        self._checker: threading.Thread | None = None
         self._whisper = None
         self._whisper_ready = threading.Event()
         self._frames: queue.Queue = queue.Queue(maxsize=200)
@@ -395,8 +399,27 @@ class LocalListener:
         if self.running():
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="jarvis-listener")
+        self._thread = threading.Thread(target=self._supervise, daemon=True, name="jarvis-listener")
         self._thread.start()
+
+    def _supervise(self) -> None:
+        """Keeps listening: after a crash (low memory, microphone gone) try again instead of staying deaf."""
+        wait = RETRY_FIRST
+        while not self._stop.is_set():
+            began = time.time()
+            try:
+                self._run()  # returns on stop, or with state "error" when it cannot go on
+            except Exception as e:  # noqa: BLE001
+                self.error = f"listener stopped: {type(e).__name__}: {e}"
+                self.log("listener crashed", error=self.error)
+                self._set("error", error=self.error)
+            if time.time() - began > RETRY_LAST:  # it had been working: this is a new problem, retry soon
+                wait = RETRY_FIRST
+            if self._stop.wait(wait):
+                return
+            wait = min(wait * 2, RETRY_LAST)
+            while not self._frames.empty():  # audio from before the crash is stale
+                self._frames.get_nowait()
 
     def stop(self) -> None:
         self._stop.set()
@@ -832,13 +855,15 @@ class LocalListener:
             from openwakeword.model import Model
 
             self._set("loading")
-            threading.Thread(target=self._load_whisper, daemon=True, name="jarvis-whisper-load").start()
+            if self._whisper is None:  # already loaded when this is a retry
+                threading.Thread(target=self._load_whisper, daemon=True, name="jarvis-whisper-load").start()
             openwakeword.utils.download_models(["hey_jarvis"])  # ~6 MB once; no-op when present
             wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
             spotter = self._load_spotter()
             self.spotter_ready = spotter is not None
-            if spotter is not None:
-                threading.Thread(target=self._second_chance_worker, daemon=True, name="jarvis-wake-second-chance").start()
+            if spotter is not None and not (self._checker and self._checker.is_alive()):
+                self._checker = threading.Thread(target=self._second_chance_worker, daemon=True, name="jarvis-wake-second-chance")
+                self._checker.start()
             spot = spotter.create_stream() if spotter else None
             try:  # Silero speech detector (shipped with openWakeWord): tells speech from fans, typing and music
                 from openwakeword.vad import VAD
@@ -1117,7 +1142,7 @@ class LocalListener:
             # Native wake-word / audio allocations can fail under system-wide memory pressure.
             # Do not let the daemon thread disappear silently: stop the mic cleanly and expose
             # an actionable error so push-to-talk / browser input remain available.
-            self.error = "local wake listener ran out of memory; close memory-heavy apps and restart voice listening"
+            self.error = "local wake listener ran out of memory; trying again shortly - closing memory-heavy apps helps"
             with contextlib.suppress(Exception):
                 self.log("listener memory exhausted", error=f"{type(e).__name__}: {e}")
             self._set("error", error=self.error)

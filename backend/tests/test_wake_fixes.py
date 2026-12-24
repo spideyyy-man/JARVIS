@@ -140,3 +140,22 @@ def test_calls_whisper_missed_are_not_trained_as_negatives(tmp_path, monkeypatch
     lst.train_personal("test")
     assert seen["n"] == 1  # only the room clip: the missed call and the confirmed call are not negatives
     assert PERSONAL_CANDIDATE == 0.85 and listen.SECOND_CHANCE_MAX == 2.5
+
+
+def test_the_listener_restarts_after_a_crash(tmp_path, monkeypatch):
+    from jarvis import listen
+
+    monkeypatch.setattr(listen, "RETRY_FIRST", 0.01)
+    listener = listen.LocalListener(tmp_path / "models", lambda *a: None, lambda *a: None)
+    runs = []
+
+    def crash_once():
+        runs.append(1)
+        if len(runs) == 1:
+            raise MemoryError("low memory")
+        listener._stop.set()
+
+    monkeypatch.setattr(listener, "_run", crash_once)
+    listener.start()
+    listener._thread.join(timeout=5)
+    assert len(runs) == 2 and "MemoryError" in listener.error

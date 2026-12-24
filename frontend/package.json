@@ -11,7 +11,7 @@
     "e2e": "node e2e/smoke.mjs"
   },
   "dependencies": {
-    "dompurify": "^3.2.4",
+    "dompurify": "^3.5.2",
     "lucide-react": "^0.469.0",
     "marked": "^15.0.6",
     "react": "^18.3.1",

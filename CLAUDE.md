@@ -637,6 +637,8 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   refuses contributes its search summary, labelled), makes one model call and lists the sources. Model-written links are
   dropped. Most large sites refused the page fetch in a live check. Sign-ins: JARVIS holds no passwords - the browser's
   own password manager fills them and JARVIS clicks "Sign in" (not tried on a real login page); one-time codes stay manual.
+- **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
+  times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
   instantly. `NOT_FAST` in `app.py` lists tools that should still go to the model.
 - **Rule engine** (`llm/offline.py`): ordered regex rules. Order matters - a new rule can steal an old
