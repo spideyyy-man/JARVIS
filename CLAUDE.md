@@ -652,6 +652,12 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   1.9-2.3 s against 2.7-3.5 s in sequence on the owner's samples; skipped after a Tamil request). Push-to-talk keeps 0.48 s
   before the key and 0.24 s after release; under 0.4 s held is ignored. Spoken replies say only a path's last name and drop
   emoji. Not yet tried with the owner's voice.
+- **Tamil voice and spoken paths** (2026-12-24, 0.1.12): the default Tamil voice is Indic Tiny TTS male
+  (`speak.IndicTinyEngine`; setting `tamil_voice` male | female | mms, MMS is the fallback). On six test sentences
+  Whisper misread 4.1% (male) / 7.4% (female) of characters against 15.7% for MMS, and it was several times faster.
+  English words in a Tamil reply are written in Tamil script from the model's word list, so one voice says them.
+  Nothing downloads this model: it was already in `~/.jarvis/models/tts/indic-tiny-tts-ta`. `speakable` says a
+  path as "name in folder". Not heard by the owner inside JARVIS.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

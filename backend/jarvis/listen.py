@@ -1467,8 +1467,9 @@ class VoiceService:
         from .speak import make_engines
 
         s = self.app.settings
-        choice = self.app.db.get_setting("voice", {}).get("local_tts") or s.local_tts
-        return make_engines(choice, s.data_dir / "models", s.piper_voice, s.kokoro_voice)
+        voice = self.app.db.get_setting("voice", {})
+        return make_engines(voice.get("local_tts") or s.local_tts, s.data_dir / "models", s.piper_voice, s.kokoro_voice,
+                            voice.get("tamil_voice") or "male")
 
     def set_engine(self) -> None:
         if self.speaker:

@@ -228,6 +228,13 @@ export function SettingsScreen() {
                 <label className="field"><span>Speaking rate · {s.voice.rate.toFixed(2)}×</span>
                   <input type="range" min={0.6} max={1.6} step={0.05} defaultValue={s.voice.rate} onMouseUp={(e) => voice({ rate: Number(e.currentTarget.value) })} onKeyUp={(e) => voice({ rate: Number(e.currentTarget.value) })} aria-label="Speaking rate" />
                 </label>
+                <label className="field"><span>Tamil voice (used by the offline listener)</span>
+                  <select className="select" value={s.voice.tamil_voice ?? "male"} onChange={(e) => voice({ tamil_voice: e.target.value as VoiceSettings["tamil_voice"] })} data-testid="tamil-voice">
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="mms">Older voice (slower)</option>
+                  </select>
+                </label>
                 <div className="row between"><span>Speak replies aloud</span><Switch checked={s.voice.speak_replies} label="Speak replies aloud" onChange={(v) => voice({ speak_replies: v })} /></div>
                 <div className="row between"><span>Listen for the wake word (off saves CPU; hold Ctrl+Enter to talk)</span><Switch checked={!!s.voice.wake_on_start} label="Wake word on startup" onChange={(v) => voice({ wake_on_start: v })} /></div>
                 <label className="field"><span>Daily spoken briefing at (HH:MM, empty = off)</span>

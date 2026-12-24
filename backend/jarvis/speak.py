@@ -12,6 +12,8 @@ False from `say` and the caller lets the browser window speak it instead.
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 import os
 import queue
 import re
@@ -26,15 +28,48 @@ TAMIL = re.compile(r"[஀-௿]")
 SENTENCE_END = re.compile(r"[.!?:;](?=\s)|\n+")
 
 
+def _name(part: str) -> str:
+    return re.sub(r"[_-]+", " ", part).strip()
+
+
+def say_path(path: str, tamil: bool = False, more: bool = False) -> str:
+    """A path as a person would say it: the last name and the folder it is in ("notes.txt in linkedin").
+    `more`: words follow that may belong to a name with spaces, so the folder is said first and nothing splits it."""
+    end = "." if path.endswith(".") else ""
+    parts = [p for p in re.split(r"[\\/]+", path.rstrip("\\/.")) if p not in ("", ".", "..", "~")]
+    drive = parts.pop(0)[0].upper() if parts and re.fullmatch(r"[A-Za-z]:", parts[0]) else ""
+    parts = [p for p in parts if not re.fullmatch(r"[0-9a-fA-F-]{16,}", p)]  # a commit or random id says nothing
+    if not parts:
+        return (f"drive {drive}" if drive else "that folder") + end
+    names = [_name(p) for p in parts[-2:]]
+    if len(names) == 1:
+        return names[0] + end
+    if tamil:
+        return f"{names[0]} {names[1]}" + end
+    return (f"{names[0]}, {names[1]}" if more and "." not in names[1] else f"{names[1]} in {names[0]}") + end
+
+
+_STOP = r"\s,;!?\"'()<>|*`"
+PATHS = re.compile(
+    rf"(?<![\w/\\])(?:[A-Za-z]:\\(?:[^\\\n,;:*?\"<>|`]+\\)*[^\\{_STOP}]*"  # Windows: folder names may hold spaces
+    rf"|(?:[A-Za-z]:|~|\.{{1,2}})?/(?=[^{_STOP}]*/)[^{_STOP}]+"            # /a/b, D:/a/b, ~/a/b
+    rf"|[A-Za-z]:/[^{_STOP}]*"                                            # D:/a
+    rf"|[\w.-]+(?:/[\w.-]+)+\.[A-Za-z]{{1,5}}\b)")                               # src/app.py, but not 1/2 or and/or
+
+
 def speakable(md: str) -> str:
     """Markdown -> plain words worth saying (same rules as the page's speakable())."""
     t = re.sub(r"```[\s\S]*?```", " code block omitted. ", md)
     t = re.sub(r"```[\s\S]*$", " ", t)
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)
+    tamil = bool(TAMIL.search(md))
     t = re.sub(r"https?://\S+|file:///\S+", "link", t)
-    # a folder path is read out character by character: say only the last name
-    t = re.sub(r"\b[A-Za-z]:\\[^\s,;!?\"')]*", lambda m: m[0].rstrip("\\.").rsplit("\\", 1)[-1] + ("." if m[0].endswith(".") else ""), t)
+    # a quoted or `code` path may hold spaces anywhere
+    t = re.sub(r"([`\"])((?:[A-Za-z]:|~)?[\\/][^`\"\n]+|[A-Za-z]:[\\/][^`\"\n]*)\1", lambda m: say_path(m[2], tamil), t)
+    t = PATHS.sub(lambda m: say_path(m[0], tamil, bool(re.match(r" \w", m.string[m.end():]))), t)
+    t = re.sub(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", "", t)  # commit ids
+    t = re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", t)
     t = re.sub(r"\s*(->|=>|→)\s*", " to ", t)
     t = re.sub("[🀀-🫿☀-➿" + chr(0xFE0F) + "]", "", t)  # emoji and tick marks
     t = re.sub(r"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+", "", t)
@@ -289,6 +324,106 @@ class MmsTamilEngine:
         return _wav_bytes(samples, self.RATE)
 
 
+class IndicTinyEngine(MmsTamilEngine):
+    """Tamil with Indic Tiny TTS (22.5M parameters, CC-BY-4.0, <models>/tts/indic-tiny-tts-ta): a female and a male
+    voice. On the owner's laptop 4-6x faster than real time, and Whisper misread 4-7% of its characters against 16% for
+    MMS. Only config.json, the three ONNX graphs and the word list are read; the folder's own code is never run.
+    English words are written in Tamil script from that word list, so one voice says the whole Tanglish sentence."""
+    RATE = 24000
+    OWN_WORDS = {"jarvis": "ஜார்விஸ்", "notepad": "நோட்பேட்", "ok": "ஓகே"}
+
+    def __init__(self, folder: Path, voice: str = "male", english=None):
+        super().__init__(folder, english)
+        self.voice, self.name = voice, f"indic-{voice}"
+        self._graphs = self._cfg = self._words = None
+
+    def available(self) -> bool:
+        import importlib.util
+
+        files = ["config.json"] + [f"onnx/{n}.onnx" for n in ("text_encoder", "flow_decoder", "vocoder")]
+        return all((self.folder / f).is_file() for f in files) and importlib.util.find_spec("onnxruntime") is not None
+
+    def display(self) -> str:
+        return f"Indic Tamil ({self.voice})"
+
+    def _load(self):
+        with self._lock:
+            if self._graphs is None:
+                import onnxruntime as ort
+
+                so = ort.SessionOptions()
+                so.intra_op_num_threads = 4
+                self._cfg = json.loads((self.folder / "config.json").read_text(encoding="utf-8"))
+                self._graphs = {n: ort.InferenceSession(str(self.folder / "onnx" / f"{n}.onnx"), so, providers=["CPUExecutionProvider"])
+                                for n in ("text_encoder", "flow_decoder", "vocoder")}
+        return self._graphs, self._cfg
+
+    def words(self) -> dict:
+        if self._words is None:
+            words, path = {}, self.folder / "indic_tiny_tts" / "textnorm" / "_translit" / "lexicon" / "ta.tsv.gz"
+            if path.is_file():
+                with gzip.open(path, "rt", encoding="utf-8") as f:
+                    for line in f:
+                        cols = line.rstrip("\n").split("\t")
+                        if len(cols) > 1 and not line.startswith("#"):
+                            words[cols[0].lower()] = cols[1]
+            self._words = {**words, **self.OWN_WORDS}
+        return self._words
+
+    def in_tamil_script(self, text: str) -> str:
+        """English words the list knows, written as Tamil; the rest stay for the English voice."""
+        return re.sub(r"[A-Za-z]+", lambda m: self.words().get(m[0].lower(), m[0]) if len(m[0]) > 1 else m[0], text)
+
+    def wav(self, text: str, lang: str, rate: float) -> bytes:
+        import numpy as np
+
+        text = self.in_tamil_script(tamil_speakable(text))
+        if re.search(r"[A-Za-z]", text):
+            return super().wav(text, lang, rate)
+        return _wav_bytes(self._tamil(text, rate), self.RATE)  # punctuation stays in: the model pauses and intones by it
+
+    def _tamil(self, text: str, rate: float):
+        import unicodedata
+
+        import numpy as np
+
+        graphs, cfg = self._load()
+        ids_of = {s[2:]: i for i, s in enumerate(cfg["vocab"]["symbols"]) if s.startswith("c:")}
+        chars = [ids_of[c] for c in unicodedata.normalize("NFC", text) if c in ids_of]
+        if not chars or not TAMIL.search(text):
+            return np.zeros(0, np.float32)
+        ids = np.zeros(2 * len(chars) + 1, np.int64)  # a blank (0) around every character
+        ids[1::2] = chars
+        syn, table = cfg["synthesis"], cfg["ids"]
+        speaker = cfg["voices"][self.voice]
+        one = lambda v: np.array([v], np.int64)  # noqa: E731
+        mu, logw, cond = graphs["text_encoder"].run(None, {"tokens": ids[None], "token_lengths": one(len(ids)),
+                                                          "language": one(table["language"]), "speaker": one(table["speakers"][speaker]),
+                                                          "style": one(table["styles"][syn["style"]])})
+        dur = np.ceil(np.exp(logw[0, 0])) * syn["length_scale"][speaker] / max(0.5, min(2.0, rate or 1))
+        n = max(int(dur.sum()), 1)
+        frames = np.arange(n + n % 2)
+        token = np.minimum(np.searchsorted(np.cumsum(dur), frames, side="right"), len(dur) - 1)
+        mask = (frames < n).astype(np.float32)[None, None]
+        mu_y = (mu[0][:, token] * mask[0])[None].astype(np.float32)
+        x = (np.random.default_rng(0).standard_normal(mu_y.shape) * syn["temperature"]).astype(np.float32)
+        steps = syn["n_timesteps"]
+        for k in range(steps):
+            x = x + graphs["flow_decoder"].run(None, {"x": x, "mask": mask, "mu": mu_y, "t": np.array([k / steps], np.float32), "cond": cond})[0] / steps
+        mean, std = cfg["mel_stats"]
+        real, imag = graphs["vocoder"].run(None, {"mel": (x[:, :, :n] * std + mean).astype(np.float32)})
+        size, hop = cfg["vocoder"]["head"]["n_fft"], cfg["vocoder"]["head"]["hop_length"]
+        window = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(size) / size)).astype(np.float32)
+        pieces = np.fft.irfft(real[0] + 1j * imag[0], n=size, axis=0).T * window
+        out = np.zeros(size + hop * (len(pieces) - 1))
+        weight = np.zeros_like(out)
+        for i, piece in enumerate(pieces):
+            out[i * hop:i * hop + size] += piece
+            weight[i * hop:i * hop + size] += window * window
+        cut = size // 2
+        return np.clip(out[cut:-cut] / np.maximum(weight[cut:-cut], 1e-11), -1, 1).astype(np.float32)
+
+
 class WindowsEngine:
     """Windows' own voices (WinRT SpeechSynthesis): instant, but robotic. Used for languages the neural voice does
     not speak (a Tamil voice installed in Windows would be picked up here)."""
@@ -353,7 +488,7 @@ class WindowsEngine:
         return self._loop.run_until_complete(run())
 
 
-def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac-medium", kokoro_voice: str = "af_heart") -> list:
+def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac-medium", kokoro_voice: str = "af_heart", tamil: str = "male") -> list:
     """The chosen engine first, then the Tamil voice, then Windows' voices for whatever they cannot speak. Missing models
     are skipped."""
     tts = Path(models_dir) / "tts"
@@ -361,9 +496,15 @@ def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac
                "kokoro": KokoroEngine(tts / "kokoro-v1.0.int8.onnx", tts / "voices-v1.0.bin", kokoro_voice),
                "mms-ta": MmsTamilEngine(tts / "mms-tam"),
                "windows": WindowsEngine()}
-    order = [choice, "mms-ta", "windows"] if choice in engines and choice not in ("windows", "mms-ta") else ["mms-ta", "windows"]
+    ta = ["mms-ta"]
+    if tamil in ("female", "male"):  # first; MMS stays as the fallback
+        engines["indic"] = IndicTinyEngine(tts / "indic-tiny-tts-ta", tamil)
+        ta.insert(0, "indic")
+    order = [choice, *ta, "windows"] if choice in engines and choice not in ("windows", "mms-ta") else [*ta, "windows"]
     chosen = [engines[n] for n in order if engines[n].available()]
-    engines["mms-ta"].english = next((e for e in chosen if "en" in e.langs), None)  # says the English words in Tamil replies
+    for e in chosen:
+        if "ta" in e.langs and isinstance(e, MmsTamilEngine):  # says the English words in Tamil replies
+            e.english = next((x for x in chosen if "en" in x.langs), None)
     return chosen
 
 
