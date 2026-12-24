@@ -4,7 +4,7 @@ dynamic = ["version"]
 description = "JARVIS - personal AI operating system (backend)"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115", "uvicorn[standard]>=0.30", "psutil>=6", "httpx>=0.27", "anthropic>=1.0", "numpy>=2",
+  "fastapi>=0.115", "uvicorn[standard]>=0.30", "psutil>=7.2.2", "httpx>=0.27", "anthropic>=1.0", "numpy>=2",
   "pypdf>=7.2", "python-docx>=1.1", "croniter>=3", "jsonschema>=4", "beautifulsoup4>=4.12", "python-multipart>=0.0.9", "keyring>=25",
   "cmudict>=1.1", "uraikal>=0.1,<0.2",  # the Kuyil Tamil voice (English words, numbers); core so the updater installs them
   "filelock>=4.3",  # not imported here: a security floor for the speech models' downloader, which the updater only applies to core dependencies
