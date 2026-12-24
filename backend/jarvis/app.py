@@ -62,6 +62,7 @@ class Jarvis:
     def __init__(self, settings: Settings | None = None, providers: list[LLMProvider] | None = None):
         self.settings = settings or load_settings()
         offline_mod.TAMIL_STYLE = self.settings.tamil_style
+        self._warned: dict[str, float] = {}  # provider -> when its failure was last shown
         self.model_warm: dict = {}  # last preload of the local model (see _keep_model_warm)
         self.translator = Translator(self.settings.translator_dir or self.settings.data_dir / "models" / "nllb-200-distilled-600M-ct2-int8")
         self.db = Database(self.settings.db_path)
@@ -150,8 +151,12 @@ class Jarvis:
             compat = OpenAICompatProvider(s.openai_base_url, s.openai_model, get_secret("OPENAI_API_KEY"), stream=s.openai_stream, keep_alive=s.openai_keep_alive, max_tokens=s.openai_max_tokens,
                                           reasoning=s.openai_reasoning)
             chain.insert(0, compat) if want == "openai_compat" else chain.append(compat)
-        if want != "offline" and (hosted := byok.active_provider(self)):  # chosen in Settings: first, the rest as fallback
-            chain.insert(0, hosted)
+        if want != "offline":  # keys saved in Settings: after the local model, unless the user prefers them first
+            at = 0
+            if s.prefer != "cloud" and want != "anthropic":
+                chain.sort(key=lambda p: p.name != "openai_compat")  # local first
+                at = int(bool(chain) and chain[0].name == "openai_compat")
+            chain[at:at] = byok.cloud_providers(self)
         chain.append(self.offline)  # always last: graceful degradation
         return chain
 
@@ -167,7 +172,9 @@ class Jarvis:
 
     def _llm_event(self, type_: str, **data) -> None:
         self.bus.emit(type_, **data)
-        if not data.get("retrying"):
+        # one warning per provider per half hour: a local model that is off would otherwise warn every minute
+        if not data.get("retrying") and time.monotonic() - self._warned.get(data["provider"], -1e9) > 1800:
+            self._warned[data["provider"]] = time.monotonic()
             note = self.db.notify("warning", f"Language model '{data['provider']}' failed", f"{data['error']}" + (f" Falling back to '{data['next']}'." if data.get("next") else ""))
             self.bus.emit("notification", notification=note)
 

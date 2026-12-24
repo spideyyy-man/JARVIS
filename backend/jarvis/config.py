@@ -3,10 +3,13 @@ nothing secret is ever hardcoded or written to the database."""
 from __future__ import annotations
 
 import locale
+import functools
 import os
 import re
 import secrets
 from dataclasses import dataclass, field
+
+import httpx
 from pathlib import Path
 
 
@@ -51,6 +54,7 @@ class Settings:
     port: int = 8765
     # LLM
     llm_provider: str = "auto"  # auto | anthropic | openai_compat | offline
+    prefer: str = "local"  # local: the local model, then saved cloud keys. cloud: the keys first
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: str = "medium"
     openai_base_url: str = ""
@@ -164,6 +168,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         host=env("JARVIS_HOST", "127.0.0.1"),
         port=int(env("JARVIS_PORT", "8765")),
         llm_provider=env("JARVIS_LLM_PROVIDER", "auto"),
+        prefer=env("JARVIS_PREFER", "local"),
         anthropic_model=env("JARVIS_ANTHROPIC_MODEL", "claude-opus-5-5"),
         anthropic_effort=env("JARVIS_ANTHROPIC_EFFORT", "medium"),
         openai_base_url=env("JARVIS_OPENAI_BASE_URL", ""),
@@ -209,6 +214,13 @@ def load_settings(env_file: Path | None = None) -> Settings:
     for d in (s.trash_dir, s.reports_dir, s.images_dir):
         d.mkdir(parents=True, exist_ok=True)
     return s
+
+
+@functools.lru_cache(maxsize=1)
+def tls():
+    """The certificate store, read once. httpx re-reads it for every new client: 2 to 29 s per model call measured on
+    the owner's loaded laptop, under 1 ms when shared."""
+    return httpx.create_ssl_context()
 
 
 def get_secret(name: str) -> str | None:

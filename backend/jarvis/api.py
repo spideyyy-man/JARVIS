@@ -714,6 +714,8 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
                 j.voice.set_engine()
             if "keep_samples" in body.voice and j.voice.listener:
                 j.voice.listener.keep_samples = bool(body.voice["keep_samples"])
+            if "wake_on_start" in body.voice and j.voice.listener:
+                j.voice.listener.wake_on = bool(body.voice["wake_on_start"])
             if "engine" in body.voice and j.settings.listen_on_start:  # switch listening over now, not at the next start
                 if j.voice.enabled():
                     j.voice.start(asyncio.get_running_loop())

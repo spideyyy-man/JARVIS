@@ -329,6 +329,7 @@ class LocalListener:
         self.fast_size, self.accurate_idle, self.english_size = fast_size, accurate_idle, english_size
         self._english = None
         self.keep_samples = True
+        self.wake_on = True  # False: no wake-word work at all; only the shortcut, the Talk button and follow-ups listen
         self._accurate = None
         self._accurate_lock = threading.Lock()
         self._accurate_timer: threading.Timer | None = None
@@ -706,6 +707,11 @@ class LocalListener:
         """Hotkey / Talk button: take the next utterance without the wake word."""
         self._listen_now.set()
 
+    def asleep(self) -> bool:
+        """Wake word off and nothing asked for: skip the wake models and speech checks for this frame."""
+        return (not self.wake_on and self.state == "waiting" and self._enroll is None
+                and not self._ptt_start.is_set() and not self._listen_now.is_set())
+
     def push_to_talk_start(self) -> None:
         """Begin a hold-to-talk capture; audio is submitted when the key is released."""
         self._ptt_active.set()
@@ -928,6 +934,10 @@ class LocalListener:
                 st["mic_level"] = round(st["mic_level"] * 0.98 + rms * 0.02, 1)
                 if self.state in ("waiting", "following"):
                     endpoint.learn(rms)
+                    if self.asleep():
+                        pre.append(frame)
+                        seg, seg_score, seg_quiet = [], 0.0, 0
+                        continue
                     score = max(wake.predict(frame).values())
                     prob = vad.predict(frame, frame_size=640) if vad else (1.0 if rms >= endpoint.threshold else 0.0)
                     now = time.time()
@@ -1428,6 +1438,7 @@ class VoiceService:
             self.listener = LocalListener(s.data_dir / "models", self._event, self._utterance, model_size=s.stt_local_model, fast_size=s.stt_fast_model,
                                           english_size=s.stt_english_model, tamil_model=s.stt_tamil_model)
             self.listener.keep_samples = self.app.db.get_setting("voice", {}).get("keep_samples", True)
+            self.listener.wake_on = self.app.db.get_setting("voice", {}).get("wake_on_start", True)
         self.listener.start()
         return True
 

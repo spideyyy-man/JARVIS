@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 from bs4 import BeautifulSoup
 
+from ..config import tls
 from ..config import get_secret
 from ..db import new_id
 from ..security import Level
@@ -139,7 +140,7 @@ def _load_source(ctx: ToolContext, source: str) -> str:
         return cached[1]
     if source.startswith(("http://", "https://", "webcal://")):
         try:
-            with httpx.Client(timeout=20, follow_redirects=True, transport=ctx.app.http_transport) as c:
+            with httpx.Client(timeout=20, follow_redirects=True, transport=ctx.app.http_transport, verify=tls()) as c:
                 r = c.get(source.replace("webcal://", "https://", 1))
                 r.raise_for_status()
                 text = r.text

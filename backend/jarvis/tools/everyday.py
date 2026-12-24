@@ -14,6 +14,7 @@ import time
 import uuid
 from urllib.parse import quote_plus
 
+from ..config import tls
 from ..security import Level, SecurityError
 from .registry import Tool, ToolContext, ToolRegistry
 
@@ -361,7 +362,7 @@ def weather(ctx: ToolContext, place: str = "", day: str = "today") -> dict:
     place = (place or home_city(ctx.app)).strip(" ?.!")
     if not place:
         raise ValueError("Which city? Say for example: my city is Chennai")
-    with httpx.Client(timeout=15, transport=ctx.app.http_transport) as c:
+    with httpx.Client(timeout=15, transport=ctx.app.http_transport, verify=tls()) as c:
         g = c.get(f"https://geocoding-api.open-meteo.com/v1/search?name={quote_plus(place)}&count=1&language=en&format=json").json()
         if not g.get("results"):
             raise ValueError(f"I couldn't find a place called {place}")

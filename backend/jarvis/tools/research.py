@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
+from ..config import tls
 from ..db import new_id
 from ..knowledge import search_conversations
 from ..security import SecurityError, looks_secret
@@ -41,7 +42,7 @@ def _check_public(url: str) -> None:
 
 
 def _client(ctx: ToolContext) -> httpx.Client:
-    return httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": UA}, transport=ctx.app.http_transport)
+    return httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": UA}, transport=ctx.app.http_transport, verify=tls())
 
 
 def _record(ctx: ToolContext, url: str, title: str, kind: str, snippet: str = "") -> None:
@@ -97,7 +98,7 @@ def web_search(ctx: ToolContext, query: str, limit: int = 6) -> dict:
 
 
 def fetch_url(ctx: ToolContext, url: str, max_chars: int = 8000) -> dict:
-    with httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": UA}, transport=ctx.app.http_transport) as c:
+    with httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": UA}, transport=ctx.app.http_transport, verify=tls()) as c:
         for _hop in range(5):  # follow redirects manually so every hop passes the SSRF check
             _check_public(url)
             r = c.get(url)

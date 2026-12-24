@@ -10,6 +10,7 @@ import time
 
 import httpx
 
+from ..config import tls
 from ..config import get_secret
 from .registry import Tool, ToolContext, ToolRegistry
 
@@ -25,7 +26,7 @@ def generate_image(ctx: ToolContext, prompt: str, width: int = 768, height: int 
     if s.image_provider == "none" or not s.image_base_url:
         raise RuntimeError("Image generation is not configured. Set JARVIS_IMAGE_PROVIDER (automatic1111 or openai_compat) and JARVIS_IMAGE_BASE_URL to your local image server, then restart.")
     width, height, base = _clamp(width), _clamp(height), s.image_base_url.rstrip("/")
-    with httpx.Client(timeout=280, transport=ctx.app.http_transport) as c:
+    with httpx.Client(timeout=280, transport=ctx.app.http_transport, verify=tls()) as c:
         if s.image_provider == "automatic1111":
             r = c.post(f"{base}/sdapi/v1/txt2img", json={"prompt": prompt, "negative_prompt": negative_prompt, "width": width, "height": height, "steps": max(1, min(int(steps), 80))})
             r.raise_for_status()

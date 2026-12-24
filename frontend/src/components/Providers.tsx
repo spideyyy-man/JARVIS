@@ -51,8 +51,8 @@ export function Providers({ onChange }: { onChange: () => void }) {
       {p && (
         <div className="col" style={{ gap: 8 }}>
           <p className="soft">
-            {active ? `Using ${active.label}: ${active.model}.` : "Using the model on this computer."} With a hosted provider, what you say
-            and what JARVIS reads for you (files, pages, screen text, memories) is sent to that company.
+            {active ? `The model on this computer answers first. When it can't, ${active.label} (${active.model}) and your other saved keys take over.` : "Using the model on this computer only."} Whenever a
+            hosted provider answers, what you say and what JARVIS reads for you (files, pages, screen text, memories) is sent to that company.
           </p>
           <label className="field"><span>Provider</span>
             <select className="select" value={picked} onChange={(e) => pick(e.target.value)} data-testid="provider-pick">
@@ -87,7 +87,7 @@ export function Providers({ onChange }: { onChange: () => void }) {
               </div>
             </>
           )}
-          {active && <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.providerOff(); return "Back to the local model."; })}>Use the local model</button>}
+          {active && <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.providerOff(); return "Cloud keys are off."; })}>Use only this computer</button>}
           {note && <p className="soft" role="status" data-testid="provider-note">{note}</p>}
         </div>
       )}

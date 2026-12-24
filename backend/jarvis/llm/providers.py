@@ -6,6 +6,7 @@ import time
 
 import httpx
 
+from ..config import tls
 from .base import LLMError, LLMResponse, OnText, ToolCall
 
 
@@ -142,7 +143,7 @@ class OpenAICompatProvider:
             body["keep_alive"] = ka
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), transport=self.transport) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), transport=self.transport, verify=tls()) as client:
                 r = await client.post(f"{self.base_url}/chat/completions", json=body, headers=headers)
         except httpx.HTTPError as e:
             raise LLMError(f"Cannot reach {self.base_url}: {e}", retryable=True) from e
@@ -153,7 +154,7 @@ class OpenAICompatProvider:
         """Ask Ollama to free the model's memory now (best effort; other servers have no such call)."""
         root = self.base_url.removesuffix("/v1")
         try:
-            async with httpx.AsyncClient(timeout=5, transport=self.transport) as client:
+            async with httpx.AsyncClient(timeout=5, transport=self.transport, verify=tls()) as client:
                 await client.post(f"{root}/api/generate", json={"model": self.model, "keep_alive": 0})
         except httpx.HTTPError:
             pass
@@ -185,7 +186,7 @@ class OpenAICompatProvider:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         url = f"{self.base_url}/chat/completions"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), transport=self.transport) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), transport=self.transport, verify=tls()) as client:
                 if self.stream:
                     resp = await self._streamed(client, url, {**body, "stream": True, "stream_options": {"include_usage": True}}, headers, on_text)
                     if resp.text or resp.tool_calls:
@@ -193,7 +194,8 @@ class OpenAICompatProvider:
                     # Nothing came back. Some servers silently drop tool calls when streaming: ask again in one piece.
                 r = await client.post(url, json=body, headers=headers)
         except httpx.HTTPError as e:
-            raise LLMError(f"Cannot reach {self.base_url}: {e}", retryable=True) from e
+            # nothing listening (Ollama off): go to the next provider now, not after two more tries
+            raise LLMError(f"Cannot reach {self.base_url}: {e}", retryable=not isinstance(e, httpx.ConnectError)) from e
         self._raise_for_status(r.status_code, r.text)
         msg = r.json()["choices"][0]["message"]
         calls = [ToolCall(c.get("id") or f"call_{i}", c["function"]["name"], self._args(c["function"].get("arguments"))) for i, c in enumerate(msg.get("tool_calls") or [])]

@@ -15,6 +15,7 @@ from typing import Protocol
 
 import numpy as np
 
+from .config import tls
 from .db import Database, new_id
 
 STOP = set("a an and are as at be by for from has have in is it its of on or that the this to was were will with what which who how why when "
@@ -130,7 +131,7 @@ class OpenAICompatEmbedder:
     def embed(self, texts: list[str]) -> np.ndarray:
         import httpx
 
-        r = httpx.post(f"{self.base_url}/embeddings", json={"model": self.model, "input": texts},
+        r = httpx.post(f"{self.base_url}/embeddings", verify=tls(), json={"model": self.model, "input": texts},
                        headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
                        timeout=15 if len(texts) == 1 else 60)  # one query/memory: don't hold a chat turn 60 s on a busy Ollama
         r.raise_for_status()

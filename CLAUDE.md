@@ -643,6 +643,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   unconfirmed voice still only proposes), questions about themselves see related past messages, "what did I say ...",
   one follow-up per reminder, the morning summary after the first words of the day, a status line and answer buttons on the
   icon and window, and a "What I remember" page. Not asked during full screen; calls are not detected.
+- **Provider order, shortcut, speed** (2026-12-24): local model first, then saved cloud keys (the chosen one, then
+  `byok.PRIORITY`), then the rule engine; `JARVIS_PREFER=cloud` puts the keys first; "Use only this computer" means no cloud.
+  Hold **Ctrl+Enter** to talk (was Ctrl+Space; it is taken from every other app while JARVIS runs). The wake-word setting now
+  also stops the offline listener's wake models. Pass `verify=config.tls()` to every httpx client: building one without it
+  took 2-29 s here (under 1 ms shared).
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

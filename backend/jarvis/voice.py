@@ -12,7 +12,7 @@ from typing import Protocol
 
 import httpx
 
-from .config import Settings, get_secret
+from .config import Settings, get_secret, tls
 
 
 class STTProvider(Protocol):
@@ -37,14 +37,14 @@ class OpenAICompatSpeech:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
     async def transcribe(self, audio: bytes, filename: str, language: str | None = None) -> str:
-        async with httpx.AsyncClient(timeout=120, transport=self.transport) as c:
+        async with httpx.AsyncClient(timeout=120, transport=self.transport, verify=tls()) as c:
             r = await c.post(f"{self.base_url}/audio/transcriptions", headers=self._headers(), files={"file": (filename, audio)},
                              data={"model": self.stt_model, **({"language": language} if language else {})})
         r.raise_for_status()
         return r.json()["text"]
 
     async def synthesize(self, text: str, voice: str | None = None) -> tuple[bytes, str]:
-        async with httpx.AsyncClient(timeout=120, transport=self.transport) as c:
+        async with httpx.AsyncClient(timeout=120, transport=self.transport, verify=tls()) as c:
             r = await c.post(f"{self.base_url}/audio/speech", headers=self._headers(),
                              json={"model": self.tts_model, "input": text, "voice": voice or self.voice, "response_format": "mp3"})
         r.raise_for_status()

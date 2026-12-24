@@ -209,8 +209,8 @@ def flat_extras(task: str, tools: list, core: list, embedder, hinted: set[str], 
 async def warm_local_model(app: "Jarvis") -> dict | None:
     """Load the local model and pre-process the flat agent's fixed prompt, so the first request after start-up is
     as fast as the rest. Returns the server's token usage, or None when there is nothing to warm."""
-    provider = app.llm.current()
-    if provider.name != "openai_compat" or not hasattr(provider, "warm") or app.root_agent() != "assistant":
+    provider = app.llm.primary
+    if provider.name != "openai_compat" or not hasattr(provider, "warm") or app.settings.agent_mode == "team":
         return None
     tools = [t for t in app.tools.all() if t.name not in FANOUT]
     return await provider.warm(flat_system(app), [lean_spec(t) for t in flat_core(tools)])

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .config import delete_secret, get_secret, store_secret
+from .config import delete_secret, get_secret, store_secret, tls
 from .llm.base import LLMError, LLMProvider
 from .llm.providers import AnthropicProvider, OpenAICompatProvider
 
@@ -63,19 +63,28 @@ def build(settings, pid: str, base_url: str, model: str, key: str, transport=Non
     return provider
 
 
-def active_provider(app) -> LLMProvider | None:
+# who to try next when the chosen one fails: free and fast first, paid last
+PRIORITY = ("cerebras", "groq", "google", "sambanova", "nvidia", "mistral", "openrouter", "dahl", "custom", "deepseek", "openai", "anthropic")
+
+
+def cloud_providers(app) -> list[LLMProvider]:
+    """The chosen provider, then every other saved one that has a key and a tested model. "Turn off" means no cloud at all."""
     cfg = _config(app.db)
-    saved = cfg["items"].get(cfg["active"] or "")
-    key = saved and get_secret(_secret(cfg["active"]))
-    if not (key and saved.get("model")):
-        return None
-    return build(app.settings, cfg["active"], saved["base_url"], saved["model"], key, app.http_transport)
+    if not cfg["active"]:
+        return []
+    out = []
+    for pid in sorted(cfg["items"], key=lambda p: (p != cfg["active"], PRIORITY.index(p) if p in PRIORITY else len(PRIORITY))):
+        saved = cfg["items"][pid]
+        key = saved.get("model") and get_secret(_secret(pid))
+        if key:
+            out.append(build(app.settings, pid, saved["base_url"], saved["model"], key, app.http_transport))
+    return out
 
 
 async def models(app, pid: str, base_url: str, key: str) -> list[str]:
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01"} if pid == "anthropic" else {"Authorization": f"Bearer {key}"}
     try:
-        async with httpx.AsyncClient(timeout=20, transport=app.http_transport) as client:
+        async with httpx.AsyncClient(timeout=20, transport=app.http_transport, verify=tls()) as client:
             r = await client.get(f"{base_url}/models", headers=headers)
     except httpx.HTTPError as e:
         raise ValueError(f"Cannot reach {base_url}: {type(e).__name__}") from None

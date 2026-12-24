@@ -54,3 +54,49 @@ def test_a_stored_key_never_goes_to_a_new_address(jarvis, vault):
         run(byok.save(jarvis, "custom", "", "https://two.example/v1"))
     with pytest.raises(ValueError):
         run(byok.save(jarvis, "custom", "good-key", "http://two.example/v1"))
+
+
+def test_local_first_then_the_chosen_key_then_the_rest(jarvis, vault):
+    jarvis.settings.openai_base_url, jarvis.settings.openai_model = "http://127.0.0.1:11434/v1", "jarvis-model"
+    tried = []
+
+    def net(request):
+        if request.url.host == "127.0.0.1":
+            tried.append("local")
+            raise httpx.ConnectError("refused")  # Ollama is off
+        tried.append(request.url.host)
+        if request.url.host == "api.groq.com" and b"Say OK" not in request.content and not request.url.path.endswith("/models"):
+            return httpx.Response(401)
+        return server(request)
+
+    jarvis.http_transport = httpx.MockTransport(net)
+    for pid in ("cerebras", "groq"):
+        run(byok.save(jarvis, pid, "good-key"))
+        run(byok.use(jarvis, pid, "a"))  # groq is chosen last
+    run(jarvis.switch_model())
+    chain = jarvis.llm.providers
+    assert [p.name for p in chain] == ["openai_compat", "cloud", "cloud", "offline"]
+    assert "groq" in chain[1].base_url and "cerebras" in chain[2].base_url
+    chain[0].transport = jarvis.http_transport
+    tried.clear()
+    assert run(jarvis.llm.complete("s", [{"role": "user", "content": "hi"}], [])).text == "OK"
+    assert tried == ["local", "api.groq.com", "api.cerebras.ai"]  # no retries on a server that is off
+
+    jarvis.settings.prefer = "cloud"
+    run(jarvis.switch_model())
+    assert jarvis.llm.primary.name == "cloud"
+    byok.off(jarvis)  # off means nothing leaves for a cloud
+    run(jarvis.switch_model())
+    assert [p.name for p in jarvis.llm.providers] == ["openai_compat", "offline"]
+
+
+def test_wake_word_off_does_no_listening_until_asked(tmp_path):
+    from jarvis.listen import LocalListener
+
+    listener = LocalListener(tmp_path, lambda *a: None, lambda *a: None)
+    listener.state = "waiting"
+    assert not listener.asleep()
+    listener.wake_on = False
+    assert listener.asleep()
+    listener.push_to_talk_start()
+    assert not listener.asleep()

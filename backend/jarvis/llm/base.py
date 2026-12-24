@@ -63,7 +63,7 @@ class LLMRouter:
         self.last_used: str = providers[0].name if providers else ""
         self.failures: list[dict] = []
         self.cooldown, self.timeout = cooldown, timeout
-        self._down_until: dict[str, float] = {}  # circuit breaker: skip a failed provider for a while
+        self._down_until: dict[int, float] = {}  # per provider object (several are named "cloud"). circuit breaker: skip a failed provider for a while
 
     @property
     def primary(self) -> LLMProvider:
@@ -75,7 +75,7 @@ class LLMRouter:
         for index, provider in enumerate(self.providers):
             if forced and provider.name != forced:
                 continue
-            if index == len(self.providers) - 1 or self._down_until.get(provider.name, 0) <= time.monotonic():
+            if index == len(self.providers) - 1 or self._down_until.get(id(provider), 0) <= time.monotonic():
                 return provider
         return self.providers[-1]
 
@@ -86,7 +86,7 @@ class LLMRouter:
             if forced and provider.name != forced and any(p.name == forced for p in self.providers):
                 continue
             is_last = index == len(self.providers) - 1
-            if not is_last and self._down_until.get(provider.name, 0) > time.monotonic():
+            if not is_last and self._down_until.get(id(provider), 0) > time.monotonic():
                 continue  # recently failed: do not make every call of this turn wait on it again
             for attempt in range(self.retries + 1):
                 try:
@@ -101,7 +101,7 @@ class LLMRouter:
                     if self.on_event:
                         self.on_event("llm.failover", provider=provider.name, error=str(last_error), retrying=False,
                                       next=self.providers[index + 1].name if index + 1 < len(self.providers) else None)
-                    self._down_until[provider.name] = time.monotonic() + self.cooldown
+                    self._down_until[id(provider)] = time.monotonic() + self.cooldown
                     break
                 except Exception as e:
                     last_error = e
@@ -111,7 +111,7 @@ class LLMRouter:
                         nxt = provider.name if retryable else (self.providers[index + 1].name if index + 1 < len(self.providers) else None)
                         self.on_event("llm.failover", provider=provider.name, error=str(e)[:300], retrying=retryable, next=nxt)
                     if not retryable:
-                        self._down_until[provider.name] = time.monotonic() + self.cooldown
+                        self._down_until[id(provider)] = time.monotonic() + self.cooldown
                         break
                     await asyncio.sleep(self.backoff * (2 ** attempt))
         raise LLMError(f"All language-model providers failed. Last error: {last_error}")

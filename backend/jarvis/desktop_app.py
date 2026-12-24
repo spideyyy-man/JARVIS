@@ -27,7 +27,7 @@ from .api import create_app
 from .app import Jarvis
 
 HOTKEY_LABEL = "Ctrl+Alt+J"
-PTT_LABEL = "Ctrl+Space"
+PTT_LABEL = "Ctrl+Enter"
 
 
 def find_browser() -> str | None:
@@ -296,14 +296,14 @@ def autostart_script(python: str, workdir: str) -> str:
 
 
 def hotkey_loop(callback, ptt_start, ptt_stop) -> None:
-    """Windows global shortcuts: Ctrl+Alt+J for one-shot listening; hold Ctrl+Space to talk."""
+    """Windows global shortcuts: Ctrl+Alt+J for one-shot listening; hold Ctrl+Enter to talk."""
     import ctypes
     from ctypes import wintypes
 
     user32 = ctypes.windll.user32
     MOD_ALT, MOD_CONTROL, WM_HOTKEY = 0x0001, 0x0002, 0x0312
     old_ok = bool(user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT, 0x4A))
-    ptt_ok = bool(user32.RegisterHotKey(None, 2, MOD_CONTROL, 0x20))  # VK_SPACE
+    ptt_ok = bool(user32.RegisterHotKey(None, 2, MOD_CONTROL | 0x4000, 0x0D))  # VK_RETURN; 0x4000: no repeats while held
     if not old_ok:
         print(f"  Could not register {HOTKEY_LABEL} (another program is using it).")
     if not ptt_ok:
@@ -319,7 +319,7 @@ def hotkey_loop(callback, ptt_start, ptt_stop) -> None:
         elif msg.wParam == 2:
             ptt_start()
             # RegisterHotKey reports key-down only. Poll both keys so capture ends on either key's release.
-            while (user32.GetAsyncKeyState(0x11) & 0x8000) and (user32.GetAsyncKeyState(0x20) & 0x8000):
+            while (user32.GetAsyncKeyState(0x11) & 0x8000) and (user32.GetAsyncKeyState(0x0D) & 0x8000):
                 time.sleep(0.01)
             ptt_stop()
 

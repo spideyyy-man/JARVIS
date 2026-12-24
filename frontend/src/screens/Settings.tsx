@@ -229,7 +229,7 @@ export function SettingsScreen() {
                   <input type="range" min={0.6} max={1.6} step={0.05} defaultValue={s.voice.rate} onMouseUp={(e) => voice({ rate: Number(e.currentTarget.value) })} onKeyUp={(e) => voice({ rate: Number(e.currentTarget.value) })} aria-label="Speaking rate" />
                 </label>
                 <div className="row between"><span>Speak replies aloud</span><Switch checked={s.voice.speak_replies} label="Speak replies aloud" onChange={(v) => voice({ speak_replies: v })} /></div>
-                <div className="row between"><span>Listen for the wake word as soon as JARVIS opens</span><Switch checked={!!s.voice.wake_on_start} label="Wake word on startup" onChange={(v) => voice({ wake_on_start: v })} /></div>
+                <div className="row between"><span>Listen for the wake word (off saves CPU; hold Ctrl+Enter to talk)</span><Switch checked={!!s.voice.wake_on_start} label="Wake word on startup" onChange={(v) => voice({ wake_on_start: v })} /></div>
                 <label className="field"><span>Daily spoken briefing at (HH:MM, empty = off)</span>
                   <input className="input num" defaultValue={s.proactive.briefing_time} placeholder="08:30" data-testid="briefing-time"
                     onBlur={(e) => { if (e.target.value.trim() !== s.proactive.briefing_time) void put({ proactive: { briefing_time: e.target.value.trim() } }, "Briefing time saved."); }} />
