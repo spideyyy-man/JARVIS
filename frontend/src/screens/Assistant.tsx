@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Ear, Plus, SendHorizontal, Square, Volume2, VolumeX } from "lucide-react";
 import { api } from "../api";
 import type { AssistantState } from "../api";
-import { errText, setState, usePendingApprovals, useStore, useVoice, voice } from "../store";
-import { AssistantCore } from "../components/AssistantCore";
+import { errText, setState, useApi, usePendingApprovals, useStore, useVoice, voice } from "../store";
+import { Orb } from "../components/Orb";
 import { Markdown } from "../components/Markdown";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { AskBar } from "../components/AskBar";
@@ -31,12 +31,6 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   // the server's "speaking" counts too: with the offline listener JARVIS says the reply itself after the page went idle
   const state: AssistantState = v.phase === "thinking" ? (server === "executing" ? "executing" : "thinking") : v.phase !== "idle" ? v.phase : server === "error" || server === "speaking" ? server : "idle";
   const busy = v.phase === "thinking" || v.phase === "speaking";
-  const timers = useStore((s) => s.timers);
-  const nextTimer = useMemo(() => {
-    const t = timers.filter((x) => x.kind === "timer" && x.seconds).sort((a, b) => a.due - b.due)[0];
-    return t ? { due: t.due, seconds: t.seconds as number } : null;
-  }, [timers]);
-
   // Opened by the hotkey/tray while no window existed (#/assistant/listen): start listening once, then drop the flag.
   useEffect(() => {
     if (!listen) return;
@@ -71,9 +65,10 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
         {/* the voice mark is the button: press it to talk, press again to stop */}
         <button type="button" className={`talk ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
           aria-pressed={v.capturing} aria-label={busy ? "Interrupt and talk" : v.capturing ? "Stop listening" : "Talk"}>
-          <AssistantCore state={state} following={v.local && v.localState === "following"} approval={pending.length > 0} timer={nextTimer} level={getLevel} />
+          <Orb state={state} size={talking ? "sm" : "lg"} level={getLevel} />
         </button>
-        <div className="asst-caption" data-testid="voice-caption">{CAPTION[state]}</div>
+        {!talking && <h1 className="hello">{greeting()}<Name /></h1>}
+        <div className="asst-caption" data-testid="voice-caption">{state !== "idle" ? CAPTION[state] : pending.length ? `${pending.length === 1 ? "One thing needs" : `${pending.length} things need`} your yes.` : talking ? "Ready" : "Nothing is waiting for you."}</div>
         <AskBar />
         {busy && <button type="button" className="btn sm" onClick={() => voice.interrupt()} data-testid="voice-stop"><Square size={12} /> Stop</button>}
         <div className="asst-chips">
@@ -97,16 +92,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       {saveError && <div className="error-text" role="alert">{saveError}</div>}
 
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
-        {!talking && (
-          <div className="asst-empty">
-            <p className="dim">{armed ? <>Say <b>“{wake}”</b>, or press the bars.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press the bars, or type.</>}</p>
-            <div className="asst-try" data-testid="try-chips">
-              {TRY.map((t) => (
-                <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>
-              ))}
-            </div>
-          </div>
-        )}
+        {!talking && <Today armed={armed} wake={wake} />}
         {v.turns.map((t, i) => (
           <div key={i} className={`asst-msg ${t.role}`}>
             {t.role === "user" ? <span>{t.text}</span> : <Markdown text={t.text} />}
@@ -130,6 +116,48 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
 }
 
 const TRY = ["what's the weather", "set a timer for 5 minutes", "open notepad", "நேரம் என்ன"];
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 5 ? "Still up" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+function Name() {
+  const me = useApi(api.details, []);
+  const name = (me.data?.details.first_name || me.data?.details.full_name || "").split(" ")[0];
+  return <>{name ? `, ${name}` : ""}</>;
+}
+
+/** An empty conversation shows the owner's own day: what JARVIS knows and did, then things to ask. */
+function Today({ armed, wake }: { armed: boolean; wake: string }) {
+  const rev = useStore((s) => s.rev.tool);
+  const memory = useApi(api.memory, [rev]);
+  const audit = useApi(() => api.audit(30), [rev]);
+  const today = new Date().toDateString();
+  const done = (audit.data ?? []).filter((a) => a.outcome === "ok" && a.level === "confirm" && new Date(a.ts * 1000).toDateString() === today).slice(0, 3);
+  const known = (memory.data ?? []).slice(0, 3);
+  return (
+    <div className="today">
+      {done.length > 0 && (
+        <section>
+          <h2>Done for you today</h2>
+          <ul>{done.map((a) => <li key={a.id}>{a.tool.replace(/_/g, " ")}<time>{new Date(a.ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></li>)}</ul>
+        </section>
+      )}
+      <section>
+        <h2>What I know about you</h2>
+        {known.length ? <ul>{known.map((m) => <li key={m.id}>{m.content}</li>)}</ul> : <p className="dim">Nothing yet. Tell me about yourself and I will remember it.</p>}
+      </section>
+      <section>
+        <h2>Ask me</h2>
+        <div className="asst-try" data-testid="try-chips">
+          {TRY.map((t) => <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>)}
+        </div>
+        <p className="dim">{armed ? <>Say “{wake}”, or press the kolam.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press the kolam, or type.</>}</p>
+      </section>
+    </div>
+  );
+}
 
 function clock(left: number): string {
   const s = Math.max(0, Math.round(left));

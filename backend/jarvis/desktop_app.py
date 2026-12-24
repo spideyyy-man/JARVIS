@@ -44,7 +44,7 @@ def find_browser() -> str | None:
     return mac if Path(mac).is_file() else None
 
 
-WINDOW_SIZE = (460, 760)  # a compact assistant panel; "Show all pages" in Settings makes it worth enlarging
+WINDOW_SIZE = (460, 760)  # a compact assistant panel
 MARGIN = 12
 # Keep the page fully alive while minimised or covered: the wake word is heard by the page itself, and replies are
 # spoken by it, possibly before the user has clicked anything in that window.
@@ -326,12 +326,11 @@ def hotkey_loop(callback, ptt_start, ptt_stop) -> None:
 
 def tray_icon(jarvis: Jarvis, on_quit):
     import pystray
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
-    img = Image.new("RGBA", (64, 64), (5, 10, 20, 255))
-    d = ImageDraw.Draw(img)
-    d.ellipse((6, 6, 58, 58), outline=(34, 211, 238, 255), width=4)
-    d.ellipse((22, 22, 42, 42), fill=(34, 211, 238, 255))
+    from .orb import OrbState, render
+
+    img = render(OrbState()).resize((64, 64), Image.LANCZOS)
     menu = pystray.Menu(pystray.MenuItem("Open JARVIS", lambda: bring_up(jarvis), default=True),
                         pystray.MenuItem(f"Talk to JARVIS ({HOTKEY_LABEL})", lambda: talk(jarvis)),
                         pystray.MenuItem("Quit", lambda icon: (icon.stop(), on_quit())))

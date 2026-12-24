@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { Cpu, FolderLock, History, LayoutGrid, Mic, ScrollText, ShieldCheck, ShieldQuestion, Zap } from "lucide-react";
+import { Cpu, FolderLock, History, Mic, ScrollText, ShieldCheck, ShieldQuestion, Zap } from "lucide-react";
 import { api } from "../api";
 import type { DoctorResult, VoiceSettings } from "../api";
 import { errText, useApi, useStore, voice as voiceEngine } from "../store";
 import { SPEECH_LANGUAGES } from "../wake";
-import { dateTime, setAllPages, setCore3D, useAllPages, useCore3D } from "../util";
+import { dateTime } from "../util";
 import { Loading, Panel, ScreenHead, StatusBadge, Switch } from "../components/Panel";
-import { hasWebGL, useReducedMotion } from "../components/AssistantCore";
 import { BrowserConnector } from "../components/BrowserConnector";
 import { Providers } from "../components/Providers";
 
@@ -26,10 +25,6 @@ function useVoices(): SpeechSynthesisVoice[] {
 const TABS = [["voice", "Voice"], ["model", "Model"], ["permissions", "Permissions"], ["activity", "Activity"], ["more", "More"]] as const;
 
 export function SettingsScreen() {
-  const allPages = useAllPages();
-  const core3d = useCore3D();
-  const webgl = hasWebGL();
-  const reducedMotion = useReducedMotion();
   const rev = useStore((s) => s.rev.approval + s.rev.tool);
   const settings = useApi(api.settings, []);
   const tools = useApi(api.tools, []);
@@ -258,7 +253,7 @@ export function SettingsScreen() {
             <div className="col" style={{ gap: 0 }}>
               {([["fast_path", "Instant answers for simple commands", "When a model is configured, recognisable commands (“turn the volume up”) skip it and run immediately."],
                  ["auto_continue", "Continue a task after I approve", "After you approve or deny a step, JARVIS picks the task back up instead of stopping."],
-                 ["auto_memory", "Learn from what I say", "Remembers lasting facts you state in passing (“I prefer…”, “my manager is…”). Review them in Knowledge."]] as const).map(([key, title, desc]) => (
+                 ["auto_memory", "Learn from what I say", "Remembers lasting facts you state in passing (“I prefer…”, “my manager is…”). Review them under Memory."]] as const).map(([key, title, desc]) => (
                 <div key={key} className="row between cap-row" data-testid="behaviour-row" data-key={key}>
                   <div><b style={{ textTransform: "none" }}>{title}</b><div className="soft">{desc}</div></div>
                   <Switch checked={s.behavior[key]} label={title} onChange={(v) => void put({ behavior: { [key]: v } }, `${title}: ${v ? "on" : "off"}.`)} />
@@ -270,19 +265,6 @@ export function SettingsScreen() {
           )}
         </Panel>
           <BrowserConnector />
-        <Panel title="Layout" icon={<LayoutGrid size={14} />} testid="layout">
-          <div className="row between cap-row">
-            <div><b style={{ textTransform: "none" }}>Show all pages</b><div className="soft">Off: just the assistant and these settings. On: the full workspace (agents, coding, knowledge, research, automation…) - best with a bigger window.</div></div>
-            <Switch checked={allPages} label="Show all pages" onChange={(v) => { setAllPages(v); location.hash = v ? "#/home" : "#/assistant"; }} />
-          </div>
-          <div className="row between cap-row" data-testid="core3d-setting">
-            <div><b style={{ textTransform: "none" }}>3D core</b><div className="soft">
-              An animated 3D core on the assistant screen instead of the flat orb. Drawn by the graphics chip (WebGL) at up to 30 frames a second, and paused while the window is minimised.
-              {!webgl ? " WebGL is not available here, so the flat orb stays." : reducedMotion ? " Reduced motion is on in Windows: the core stays still and only changes colour." : ""}
-            </div></div>
-            <Switch checked={core3d && webgl} label="3D core" disabled={!webgl} onChange={setCore3D} />
-          </div>
-        </Panel>
         <Panel title="Diagnostics" icon={<Cpu size={14} />} testid="diagnostics"
           actions={<button type="button" className="btn sm" disabled={docBusy} onClick={() => void runDoctor()} data-testid="run-doctor">{docBusy ? "Checking…" : "Run checks"}</button>}>
           {!doc && !docBusy && <div className="dim">Checks this machine: the model (including whether it can call tools), screen reading, mouse/keyboard, browser, speech, calendar and email.</div>}

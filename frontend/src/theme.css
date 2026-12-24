@@ -1,52 +1,56 @@
 :root {
-  /* One family with the desktop capsule (backend/jarvis/orb.py): ink, paper, one ultramarine. Follows Windows' theme. */
-  --bg: #f5f6f8;
-  --panel: #ffffff;
-  --panel-solid: #ffffff;
-  --panel-hi: #eef0f5;
-  --sunken: #f0f2f6;
-  --line: #e1e4eb;
-  --line-strong: #c9cedb;
-  --text: #1b1e27;
-  --text-2: #444b5e;
-  --text-3: #656d80;
-  --accent: #3d4fe0;
+  /* One family with the desktop kolam (backend/jarvis/orb.py): jasmine paper, peacock green, marigold for "needs you". */
+  --bg: #f1f5ef;
+  --panel: #fdfefc;
+  --panel-solid: #fdfefc;
+  --panel-hi: #e5eee7;
+  --sunken: #e9f0ea;
+  --line: #d6e2da;
+  --line-strong: #b9cdc2;
+  --text: #0f2f2b;
+  --text-2: #33524d;
+  --text-3: #56706a;
+  --accent: #0a6a61;
   --on-accent: #ffffff;
   --cyan: var(--accent); /* older names, used across the screens */
   --blue: var(--accent);
-  --amber: #a2560a;
-  --red: #c0352b;
-  --green: #17795a;
+  --amber: #965500;
+  --red: #b7352b;
+  --green: #1d7a4d;
   --violet: #6b4bc4;
-  --capsule: #1b1e27;
-  --radius: 10px;
-  --radius-sm: 8px;
+  --capsule: #0f3b37;
+  --mark: #f4f1e4;
+  --marigold: #f2aa1f;
+  --radius: 14px;
+  --radius-sm: 10px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Nirmala UI", sans-serif;
+  /* JARVIS's own words are set in a book serif, so they read as someone talking */
+  --voice: "Sitka Text", "Sitka", Cambria, Georgia, "Nirmala UI", serif;
   --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
-  --shadow: 0 8px 28px rgba(20, 24, 40, 0.18);
+  --shadow: 0 8px 28px rgba(12, 44, 38, 0.18);
   --rail-w: 204px;
   --top-h: 54px;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1e27;
-    --panel: #232733;
-    --panel-solid: #232733;
-    --panel-hi: #2c3140;
-    --sunken: #181a22;
-    --line: #333949;
-    --line-strong: #474e63;
-    --text: #eef0f6;
-    --text-2: #c2c8d8;
-    --text-3: #98a1b6;
-    --accent: #8c9bff;
-    --on-accent: #14172b;
-    --amber: #f5ad3c;
-    --red: #f87c72;
-    --green: #4cc79a;
+    --bg: #0c201e;
+    --panel: #132d2a;
+    --panel-solid: #132d2a;
+    --panel-hi: #1b3b37;
+    --sunken: #081917;
+    --line: #234641;
+    --line-strong: #35605a;
+    --text: #eef4ec;
+    --text-2: #c2d6ce;
+    --text-3: #8fada4;
+    --accent: #5fd0bd;
+    --on-accent: #052623;
+    --amber: #f5b23d;
+    --red: #ff8a7d;
+    --green: #7ad69a;
     --violet: #b7a2f5;
-    --capsule: #101218;
+    --capsule: #12443e;
     --shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
   }
 }

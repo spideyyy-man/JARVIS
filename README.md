@@ -65,8 +65,6 @@ are never readable; anything that looks like a secret is redacted before it reac
 cd backend && .venv/bin/python -m pytest -q          # unit + integration tests
 backend/.venv/bin/python -m jarvis.doctor            # what works on THIS machine, incl. whether the model can call tools
 backend/.venv/bin/python scripts/acceptance.py       # the ten acceptance workflows -> docs/ACCEPTANCE.md
-# browser end-to-end: start the server with JARVIS_API_TOKEN=dev-token, then
-E2E_HOME=<a folder inside JARVIS_ALLOWED_ROOTS> node frontend/e2e/smoke.mjs      # -> docs/E2E.md, frontend/e2e/screenshots/
 ```
 
 Current results (Linux): 168 backend tests pass under `xvfb-run -a` (97 behavioural + 71 routing-table cases);

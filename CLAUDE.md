@@ -665,6 +665,12 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   Settings has tabs Voice | Model | Permissions | Activity | More. Checked with screenshots of a throw-away instance at
   460x704 and 1280x720, not on the owner's screen; `frontend/e2e/smoke.mjs` was updated for the tabs but not run.
   Bump `jarvis.__version__` for every release, or the app keeps offering the update it already has.
+- **Personal-agent look** (2026-12-25, 0.1.15; supersedes "Look", "Window layout"'s voice mark, the 3D core and
+  "Show all pages"; the owner asked for it): three pages only - Today | Memory | Settings. The mark is a kolam (one line
+  looping around four dots; `orb.py` and `components/Orb.tsx` share the formula), peacock green / jasmine / marigold
+  ("needs you"), Sitka for headings and JARVIS's replies. Today greets by name and shows what was done and what JARVIS
+  knows; memory proposals are confirmed on Memory. The workspace pages, three.js and the browser e2e scripts are deleted
+  (git history has them); past conversations have no screen now. Checked in screenshots of a throw-away instance only.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

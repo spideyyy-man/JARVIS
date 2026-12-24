@@ -1,6 +1,7 @@
 """Running projects (workspace.py): which projects have AI agents working on them - for the icon's hover and the
 running_projects tool. Process data is faked here; a live scan on the owner's laptop found Claude Code in EDIT2, Jarvis
 and linkedin, Antigravity in forge-ai and Gemini CLI in the home folder (2026-11-27)."""
+import gc
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,13 @@ from jarvis.workspace import Agent, WorkspaceWatcher, classify, describe, pick_f
 
 DESKTOP_CLAUDE = r"C:\Program Files\WindowsApps\Claude_6.28899.6.0_x64__pzs8sxrjxfjjc\app\Claude.exe"
 SESSION_CLAUDE = r"C:\Users\GOD\AppData\Roaming\Claude\claude-code\2.1.330\9424831ad51c\claude.exe"
+
+
+@pytest.fixture(autouse=True)
+def _free_tk_here():
+    """Tk objects freed by a garbage collection on another thread (the API test's server) abort the whole run."""
+    yield
+    gc.collect()
 
 
 @pytest.mark.parametrize("name,exe,cmd,kind", [
@@ -147,16 +155,17 @@ def test_the_hover_panel_lists_projects_with_a_dot_per_ai():
         root.destroy()
 
 
-def test_the_icon_is_solid_and_its_bars_carry_the_state():
-    from jarvis.orb import COLORS, SIZE, OrbState, bar_levels, render
+def test_the_icon_is_solid_and_its_kolam_carries_the_state():
+    from jarvis.orb import COLORS, SIZE, OrbState, render, swell
 
     for state in ("waiting", "thinking", "speaking", "offline"):
         img = render(OrbState(state=state, t=0.8, color=COLORS[state], timer=0.5, approval=state == "thinking"))
         c = SIZE // 2
-        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-20, 21, 4) for dy in (-10, 0, 10)), state
-    assert max(bar_levels("offline", 1.0)) == 0  # off: five still dots
-    assert max(bar_levels("waiting", 1.0)) < 0.3 < max(bar_levels("speaking", 1.0))  # quiet at rest, tall when speaking
-    assert bar_levels("thinking", 1.0) != bar_levels("thinking", 1.2)
+        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-18, 19, 4) for dy in (-10, 0, 10)), state
+    assert swell("waiting", 1.0) == swell("offline", 1.0) == 0 < swell("speaking", 1.0)  # still at rest, swells when speaking
+    assert swell("listening", 1.0, 0.0) == 0 and swell("listening", 1.0, 1.0) == 1  # follows the microphone
+    a, b = (render(OrbState(state="thinking", t=t, color=COLORS["thinking"])).tobytes() for t in (1.0, 1.2))
+    assert a != b  # the stroke runs
 
 
 def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening():
@@ -200,7 +209,7 @@ def test_project_colours_never_look_like_a_jarvis_state():
 
     live = {k: v for k, v in COLORS.items() if k not in ("error", "offline", "loading")}
     assert set(live.values()) == {COLORS["waiting"]}  # every working state is the same cyan
-    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#eceff6"  # the card follows the icon
+    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#f4f1e4"  # the card follows the icon
     reserved = [COLORS["error"], AMBER]  # JARVIS itself is white, so only the alarms own a hue
     for c in PROJECT_COLORS:
         h, s = _hue_sat(c)
@@ -245,14 +254,14 @@ def test_long_project_names_no_longer_push_the_ai_dots_off_the_card():
 
 
 def test_the_resting_dots_wear_the_project_colours():
-    from jarvis.orb import BAR_GAP, COLORS, SIZE, OrbState, render
+    from jarvis.orb import COLORS, DOTS, R, SIZE, OrbState, render
 
     projects = (((245, 158, 11), 2, 1), ((167, 139, 250), 1, 0), ((52, 211, 153), 1, 1))
     img = render(OrbState(state="waiting", t=1.0, color=COLORS["waiting"], projects=projects))
     for k, (rgb, _total, _working) in enumerate(projects):
-        px = img.getpixel((round(SIZE / 2 + (k - 1) * BAR_GAP - 0.5), SIZE // 2))
+        px = img.getpixel((round(SIZE / 2 + DOTS[k][0] * R - 0.5), round(SIZE / 2 + DOTS[k][1] * R - 0.5)))
         assert all(abs(a - b) < 40 for a, b in zip(px[:3], rgb)), (k, px)
-    # while JARVIS is busy the bars are its own again
+    # while JARVIS is busy the dots are its own again
     assert render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"], projects=projects)).tobytes() == \
         render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"])).tobytes()
 

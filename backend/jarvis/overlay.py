@@ -2,7 +2,7 @@
 
     python -m jarvis.overlay [--parent PID]      (the desktop app starts it; it exits when that process ends)
 
-The capsule's five bars show the state by their motion (orb.py): white, red on an error, grey when not reachable, amber
+The kolam shows the state by its motion (orb.py): white, red on an error, grey when not reachable, amber
 when an action waits for approval. Other colours are the projects'.
 - Click: talk (no wake word needed); click while it is speaking: stop. Right-click: a menu.
 - While it listens, thinks or speaks, a caption beside it shows the words. Failures show there too.
@@ -31,7 +31,7 @@ import urllib.request
 
 from .config import load_settings
 from .orb import COLORS as ORB_COLORS
-from .orb import SIZE, LayeredWindow, OrbState, bar_levels, ease_color, render
+from .orb import SIZE, LayeredWindow, OrbState, ease_color, render
 
 ORB = SIZE  # the icon window (the orb itself is smaller; the rest is room for its glow)
 PANEL_W = 272
@@ -40,7 +40,7 @@ BAR_W = 250
 CAPTION_W = 260
 CAPTION_STATES = ("recording", "listening", "following", "transcribing", "thinking", "executing", "speaking", "error")
 KEY = "#010203"  # transparent colour around the capsule
-BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#1b1e27", "#272b37", "#eef0f6", "#9aa2b4", "#343947", "#8c9bff", "#f59e0b"
+BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#0c201e", "#1b3b37", "#eef4ec", "#8fada4", "#234641", "#5fd0bd", "#f59e0b"
 COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # JARVIS is white; red error, grey off (see orb.COLORS)
 LABELS = {"idle": "Ready", "waiting": "Say “Jarvis”", "recording": "Listening…", "transcribing": "Understanding…",
           "thinking": "Thinking…", "executing": "Working…", "speaking": "Speaking", "error": "Something went wrong", "offline": "Not running",
@@ -142,7 +142,7 @@ def rounded_image(w: int, h: int, r: int, fill: str, bg: str):
 class Pill(tk.Canvas):
     """A rounded button: text on an anti-aliased pill, lighter while hovered."""
 
-    def __init__(self, parent, text: str, cmd, bg: str = "#2f3442", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
+    def __init__(self, parent, text: str, cmd, bg: str = "#1f4a44", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
         import tkinter.font as tkfont
 
         f = tkfont.Font(font=font)
@@ -360,7 +360,7 @@ class Overlay:
             self._texts[key] = text
             widget.configure(text=text, **extra)
 
-    def _button(self, parent, text: str, cmd, bg: str = "#2f3442", fg: str = FG, font=SMALL) -> Pill:
+    def _button(self, parent, text: str, cmd, bg: str = "#1f4a44", fg: str = FG, font=SMALL) -> Pill:
         return Pill(parent, text, cmd, bg=bg, fg=fg, font=font)
 
     # -- the hover card ------------------------------------------------------------------------------------------------------
@@ -408,7 +408,7 @@ class Overlay:
         self.entry = tk.Entry(field.inner, font=FONT, bg=CARD, fg=FG, insertbackground=FG, relief="flat", highlightthickness=0, bd=0)
         self.entry.pack(fill="x", ipady=2, padx=4)
         self.entry.bind("<Return>", lambda _e: self._send())
-        self._button(self.box, "➤", self._send, bg="#3d4fe0").pack(side="right")
+        self._button(self.box, "➤", self._send, bg="#0a6a61").pack(side="right")
 
         self.last_toggle = tk.Label(p, text="˅  Last reply", font=SMALL, fg=MUTED, bg=BG, anchor="w", cursor="hand2")
         self.last_toggle.pack(fill="x", padx=12, pady=(6, 0))
@@ -787,8 +787,6 @@ class Overlay:
         heard = (((self.data or {}).get("voice") or {}).get("stats") or {}).get("level")
         self.orb.level = None if heard is None else min(1.0, heard / FULL_LOUDNESS)
         self.orb.hover = self._on_orb()
-        target = bar_levels(state, self.orb.t, self.orb.level)
-        self.orb.levels = tuple(a + (b - a) * 0.45 for a, b in zip(self.orb.levels or target, target))
         self.orb.timer = self._nearest_timer()
         self.orb.projects = self._project_colors()
         if self.panel_fade.shown and self.orb.timer is not None:
@@ -814,7 +812,7 @@ class Overlay:
         self._set_text("you", self.you, "You: " + elide(ex.get("request") or "-", 80))
         self._set_text("reply", self.reply, elide(ex.get("reply") or "-", 360))
         talking = state == "speaking" or bool((d.get("voice") or {}).get("talking"))
-        self.pause_btn.set_fg(FG if talking else "#5b6272")  # lit only while there is something to pause
+        self.pause_btn.set_fg(FG if talking else "#4f6f68")  # lit only while there is something to pause
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()

@@ -8,6 +8,20 @@ import { Loading } from "../components/Panel";
 export function Memory() {
   const rev = useStore((s) => s.rev.tool);
   const memory = useApi(api.memory, [rev]);
+  const proposals = useApi(api.memoryProposals, [rev]);
+  const shared = useApi(api.sharedMemoryProposals, [rev]);
+  const waiting = [
+    ...(proposals.data ?? []).map((p) => ({ ...p, review: api.reviewMemoryProposal })),
+    ...(shared.data ?? []).map((p) => ({ ...p, review: api.reviewSharedMemoryProposal })),
+  ];
+  const decide = async (p: (typeof waiting)[number], decision: "approve" | "reject") => {
+    try {
+      await p.review(p.id, decision);
+      await Promise.all([proposals.reload(), shared.reload(), memory.reload()]);
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
   const [text, setText] = useState("");
   const [editing, setEditing] = useState("");
   const [error, setError] = useState("");
@@ -35,6 +49,18 @@ export function Memory() {
         {editing && <button type="button" className="btn ghost" onClick={() => { setEditing(""); setText(""); }}>Cancel</button>}
       </form>
       {error && <p role="alert">{error}</p>}
+      {waiting.length > 0 && (
+        <div className="list">
+          <h2>Should I remember these?</h2>
+          {waiting.map((p) => (
+            <div key={p.id} className="list-item" data-testid="memory-proposal">
+              <span className="grow" style={{ overflowWrap: "anywhere" }}>{p.content}</span>
+              <button type="button" className="btn sm" onClick={() => void decide(p, "approve")}>Remember</button>
+              <button type="button" className="btn ghost sm" onClick={() => void decide(p, "reject")}>No</button>
+            </div>
+          ))}
+        </div>
+      )}
       <Loading error={memory.error} loading={memory.loading} empty={!memory.data} />
       {memory.data?.length === 0 && <div className="empty">Nothing yet. Tell me something about yourself, or type it above.</div>}
       <div className="list">

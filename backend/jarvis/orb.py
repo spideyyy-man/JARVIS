@@ -1,10 +1,10 @@
-"""The floating icon: a small dark capsule holding five bars - a voice, drawn.
+"""The floating icon: a kolam - one unbroken line looping around four dots, - on a peacock disc.
 
-Design (2026-12-23; the owner: the ringed puck was "very worst"): one solid capsule with a fine light edge, readable on
-dark and light desktops. No glow. The five bars carry the state by their motion: dots with one slow swell while waiting,
-tall and uneven while listening or speaking, a travelling wave while thinking, a stepping bar while working. JARVIS is
-white (while it hears you the bars follow the microphone); red is an error, grey is off, an amber edge and badge means an action waits for approval. Other colours belong to
-the projects: at rest each dot takes a project's colour, and bobs while that project's AIs are working.
+Design (2026-12-25; the owner asked for a personal agent's own colour and symbol, not the five bars again). The line and
+dots carry the state by their motion: a still kolam with a slow glint while waiting, dots that swell with the voice while
+listening or speaking, a marigold stroke running along the line while thinking or working. Red is an error, grey is off,
+an amber edge and badge means an action waits for approval. Other colours belong to the projects: at rest each dot takes a
+project's colour, and pulses while that project's AIs are working.
 
 `render(state)` is pure (unit-tested); `LayeredWindow` only presents a finished frame.
 """
@@ -15,19 +15,24 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFilter
 
-SIZE = 72  # window size in px (capsule + room for its shadow and the badge)
-W, H = 60, 36  # the capsule
+SIZE = 72  # window size in px (disc + room for its shadow and the badge)
+D = 56  # the disc
 SS = 3  # supersampling factor
-BARS = 5
-BAR_W, BAR_GAP, BAR_MAX = 4.6, 9.0, 20.0
+R = 12.0  # one unit of the kolam, in px
+K = 0.85  # how far the line loops out around each dot
+DOTS = ((0.0, -1.15), (1.15, 0.0), (0.0, 1.15), (-1.15, 0.0))
+DOT = 0.21  # a resting dot's radius, in units
 
-WHITE = (236, 239, 246)
+WHITE = (244, 241, 228)
 COLORS = {"idle": WHITE, "waiting": WHITE, "listening": WHITE, "recording": WHITE, "transcribing": WHITE, "thinking": WHITE,
           "executing": WHITE, "speaking": WHITE, "following": WHITE,  # following = conversation mode (no wake word needed)
-          "error": (248, 113, 113), "offline": (100, 107, 122), "loading": (156, 163, 178)}
+          "error": (248, 113, 113), "offline": (100, 116, 112), "loading": (156, 172, 167)}
 AMBER = (245, 158, 11)
-FACE, EDGE = (27, 30, 39), (203, 209, 225)
+MARIGOLD = (242, 170, 31)
+FACE, EDGE = (15, 59, 55), (168, 204, 194)
 _CACHE: dict = {}
+_LOOP = tuple((math.cos(t) + K * math.cos(3 * t), math.sin(t) - K * math.sin(3 * t))
+              for t in (i / 180 * math.tau for i in range(180)))
 
 
 @dataclass
@@ -36,44 +41,31 @@ class OrbState:
     t: float = 0.0  # seconds, for animation
     color: tuple[float, float, float] = COLORS["waiting"]  # current (eased) colour
     approval: bool = False
-    timer: float | None = None  # fraction of the soonest timer still to go: a line that shrinks as it runs down
+    timer: float | None = None  # fraction of the soonest timer still to go: an edge arc that shrinks as it runs down
     # projects with AIs working on them, as ((r, g, b), total AIs, working AIs): the resting dots take their colours
     projects: tuple = ()
     level: float | None = None  # microphone loudness 0..1 while hearing
     hover: bool = False
-    levels: tuple = ()  # bar heights eased by the caller, so a change of state glides; empty = this instant's
 
 
-def bar_levels(state: str, t: float, level: float | None = None) -> list[float]:
-    """Height (0 = a dot, 1 = full) of each bar - the icon's whole animation."""
-    n = range(BARS)
+def swell(state: str, t: float, level: float | None = None) -> float:
+    """How far (0..1) the dots are swollen this instant - the voice in the icon."""
     if level is not None and state in ("listening", "recording", "following"):
-        return [0.1 + 0.9 * min(1.0, level) * (0.45 + 0.55 * abs(math.sin(t * 11 + i * 1.9))) for i in n]
+        return min(1.0, level)
     if state in ("listening", "recording", "speaking"):
-        speed = 9.0 if state == "speaking" else 6.0
-        return [0.15 + 0.85 * abs(math.sin(t * speed + i * 1.9) * math.cos(t * speed * 0.43 + i * 0.7)) for i in n]
+        return abs(math.sin(t * (9.0 if state == "speaking" else 6.0)) * math.cos(t * 2.6))
     if state == "following":
-        return [0.12 + 0.3 * (0.5 + 0.5 * math.sin(t * 3.0 - i * 0.9)) for i in n]
-    if state in ("thinking", "transcribing", "loading"):
-        return [0.55 * max(0.0, math.sin(t * 5.0 - i * 0.9)) ** 2 for i in n]
-    if state == "executing":
-        step = int(t * 7) % BARS
-        return [0.75 if i == step else 0.2 for i in n]
-    if state == "error":
-        return [0.3] * BARS
-    if state == "offline":
-        return [0.0] * BARS
-    head = (t * 1.6) % (BARS + 4)  # waiting: one small swell passes, then quiet
-    return [0.22 * max(0.0, 1.0 - abs(head - i)) for i in n]
+        return 0.3 * (0.5 + 0.5 * math.sin(t * 3.0))
+    return 0.0
 
 
 def ease_color(current, target, k: float = 0.12) -> tuple[float, float, float]:
     return tuple(c + (t - c) * k for c, t in zip(current, target))
 
 
-def _capsule(s: int, inset: float = 0.0, dy: float = 0.0) -> tuple:
-    c = s / 2
-    return (c - (W / 2 - inset) * SS, c - (H / 2 - inset) * SS + dy, c + (W / 2 - inset) * SS, c + (H / 2 - inset) * SS + dy)
+def _disc(s: int, inset: float = 0.0, dy: float = 0.0) -> tuple:
+    c, r = s / 2, (D / 2 - inset) * SS
+    return (c - r, c - r + dy, c + r, c + r + dy)
 
 
 def _base() -> Image.Image:
@@ -81,14 +73,14 @@ def _base() -> Image.Image:
     if "base" not in _CACHE:
         s = SIZE * SS
         img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        ImageDraw.Draw(img).rounded_rectangle(_capsule(s, dy=2 * SS), radius=H / 2 * SS, fill=(0, 0, 0, 120))
+        ImageDraw.Draw(img).ellipse(_disc(s, dy=2 * SS), fill=(0, 0, 0, 120))
         img = img.filter(ImageFilter.GaussianBlur(2.6 * SS))
         face = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        ImageDraw.Draw(face).rounded_rectangle(_capsule(s), radius=H / 2 * SS, fill=(*FACE, 255))
+        ImageDraw.Draw(face).ellipse(_disc(s), fill=(*FACE, 255))
         img.alpha_composite(face)
         # ImageDraw on RGBA replaces pixels, so anything translucent goes on its own layer and is blended
         line = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        ImageDraw.Draw(line).rounded_rectangle(_capsule(s, 0.4), radius=H / 2 * SS, outline=(*EDGE, 80), width=SS)
+        ImageDraw.Draw(line).ellipse(_disc(s, 0.4), outline=(*EDGE, 90), width=SS)
         img.alpha_composite(line)
         _CACHE["base"] = img
     return _CACHE["base"]
@@ -99,33 +91,36 @@ def render(o: OrbState) -> Image.Image:
     s, c, t = SIZE * SS, SIZE * SS / 2, o.t
     col = tuple(int(v) for v in o.color)
     img = _base().copy()
-    d = ImageDraw.Draw(img)  # everything below is opaque, or sits on its own layer
+    pts = [(c + x * R * SS, c + y * R * SS) for x, y in _LOOP]
+    busy = o.state in ("thinking", "transcribing", "loading", "executing")
+    layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.line(pts + pts[:2], fill=(*col, 110 if busy else 235), width=int(1.7 * SS), joint="curve")
     if o.hover:  # the pointer is on it: the edge lights up, so it reads as something to press
-        layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        ImageDraw.Draw(layer).rounded_rectangle(_capsule(s, 0.4), radius=H / 2 * SS, outline=(*EDGE, 200), width=int(1.3 * SS))
-        img.alpha_composite(layer)
-        d = ImageDraw.Draw(img)
-    levels = o.levels or bar_levels(o.state, t, o.level)
-    projects = o.projects[:BARS] if o.state in ("waiting", "idle") and not o.approval else ()
-    first = (BARS - len(projects)) // 2
-    for i, level in enumerate(levels):
-        fill = col
-        if first <= i < first + len(projects):
-            rgb, _total, working = projects[i - first]
-            fill = rgb
-            level = 0.3 * abs(math.sin(t * 2.4 + i)) if working else 0.0
-        x, w = c + (i - (BARS - 1) / 2) * BAR_GAP * SS, BAR_W * SS
-        h = w + (BAR_MAX * SS - w) * min(1.0, level)
-        d.rounded_rectangle((x - w / 2, c - h / 2, x + w / 2, c + h / 2), radius=w / 2, fill=(*fill, 255))
-    if o.timer is not None:  # countdown: a line along the bottom, shrinking towards the middle
-        half = 18 * SS * max(0.04, o.timer)
-        d.rounded_rectangle((c - half, c + 13 * SS, c + half, c + 14.6 * SS), radius=SS, fill=(*WHITE, 255))
+        d.ellipse(_disc(s, 0.4), outline=(*EDGE, 220), width=int(1.5 * SS))
+    img.alpha_composite(layer)
+    d = ImageDraw.Draw(img)  # everything below is opaque, or sits on its own layer
+    if busy or o.state in ("waiting", "idle"):  # a stroke running along the line; at rest a short, slow glint
+        head = int(t * (150 if o.state == "executing" else 80 if busy else 16)) % len(pts)
+        run = [pts[(head - i) % len(pts)] for i in range(30 if busy else 8)]
+        d.line(run, fill=(*(MARIGOLD if busy else col), 255), width=int((2.6 if busy else 2.2) * SS), joint="curve")
+    k = swell(o.state, t, o.level)
+    projects = o.projects[:len(DOTS)] if o.state in ("waiting", "idle") and not o.approval else ()
+    for i, (x, y) in enumerate(DOTS):
+        fill, r = col, DOT * (1 + 0.7 * k * (0.6 + 0.4 * abs(math.sin(t * 7 + i * 1.9))))
+        if i < len(projects):
+            fill, _total, working = projects[i]
+            r = DOT * (1.25 + (0.35 * abs(math.sin(t * 2.4 + i)) if working else 0.0))
+        cx, cy, pr = c + x * R * SS, c + y * R * SS, r * R * SS
+        d.ellipse((cx - pr, cy - pr, cx + pr, cy + pr), fill=(*fill, 255))
+    if o.timer is not None:  # countdown: an arc on the edge, shrinking as it runs down
+        d.arc(_disc(s, 1.6), -90, -90 + 360 * max(0.04, o.timer), fill=(*MARIGOLD, 255), width=int(2 * SS))
     if o.approval:  # something needs the owner: a breathing amber edge and a badge
-        k = 0.5 + 0.5 * (0.5 + 0.5 * math.sin(t * 4))
+        a_k = 0.5 + 0.5 * (0.5 + 0.5 * math.sin(t * 4))
         layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
         a = ImageDraw.Draw(layer)
-        a.rounded_rectangle(_capsule(s, 0.2), radius=H / 2 * SS, outline=(*AMBER, int(255 * k)), width=int(1.8 * SS))
-        bx, by, br = c + (W / 2 - 4) * SS, c - (H / 2 - 2) * SS, 5 * SS
+        a.ellipse(_disc(s, 0.2), outline=(*AMBER, int(255 * a_k)), width=int(2 * SS))
+        bx, by, br = c + D * 0.36 * SS, c - D * 0.36 * SS, 5 * SS
         a.ellipse((bx - br, by - br, bx + br, by + br), fill=(*AMBER, 255), outline=(*FACE, 255), width=SS)
         img.alpha_composite(layer)
     return img.resize((SIZE, SIZE), Image.LANCZOS)
