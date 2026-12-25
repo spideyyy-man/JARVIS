@@ -1,9 +1,9 @@
-"""The floating JARVIS icon: a small always-on-top capsule on the screen edge.
+"""The floating icon: Spideyy, always on top on the screen edge.
 
     python -m jarvis.overlay [--parent PID]      (the desktop app starts it; it exits when that process ends)
 
-The kolam shows the state by its motion (orb.py): white, red on an error, grey when not reachable, amber
-when an action waits for approval. Other colours are the projects'.
+He acts out the state (orb.py): perched, waving, listening, thinking upside down, shooting webs, talking; an amber badge
+when an action waits for approval. Coloured dots beside him are the projects.
 - Click: talk (no wake word needed); click while it is speaking: stop. Right-click: a menu.
 - While it listens, thinks or speaks, a caption beside it shows the words. Failures show there too.
 - Hover: a compact panel that fades in - one status line, the projects AI agents are working
@@ -31,7 +31,7 @@ import urllib.request
 
 from .config import load_settings
 from .orb import COLORS as ORB_COLORS
-from .orb import SIZE, LayeredWindow, OrbState, ease_color, render
+from .orb import SIZE, LayeredWindow, OrbState, act, render
 
 ORB = SIZE  # the icon window (the orb itself is smaller; the rest is room for its glow)
 PANEL_W = 272
@@ -40,9 +40,9 @@ BAR_W = 250
 CAPTION_W = 260
 CAPTION_STATES = ("recording", "listening", "following", "transcribing", "thinking", "executing", "speaking", "error")
 KEY = "#010203"  # transparent colour around the capsule
-BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#0c201e", "#1b3b37", "#eef4ec", "#8fada4", "#234641", "#5fd0bd", "#f59e0b"
-COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # JARVIS is white; red error, grey off (see orb.COLORS)
-LABELS = {"idle": "Ready", "waiting": "Say “Jarvis”", "recording": "Listening…", "transcribing": "Understanding…",
+BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#ffffff", "#fdecec", "#26100f", "#7a5a5b", "#f1cfd0", "#d3121f", "#a85a00"
+COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # red; paler on an error, grey when off (see orb.COLORS)
+LABELS = {"idle": "Ready", "waiting": "Say “Spideyy”", "recording": "Listening…", "transcribing": "Understanding…",
           "thinking": "Thinking…", "executing": "Working…", "speaking": "Speaking", "error": "Something went wrong", "offline": "Not running",
           "loading": "Loading speech model…", "listening": "Listening…", "following": "Listening — just keep talking"}
 PROJECT_ROWS = 5  # projects listed in the card; the rest are counted ("2 more")
@@ -142,7 +142,7 @@ def rounded_image(w: int, h: int, r: int, fill: str, bg: str):
 class Pill(tk.Canvas):
     """A rounded button: text on an anti-aliased pill, lighter while hovered."""
 
-    def __init__(self, parent, text: str, cmd, bg: str = "#1f4a44", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
+    def __init__(self, parent, text: str, cmd, bg: str = "#fbdcdc", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
         import tkinter.font as tkfont
 
         f = tkfont.Font(font=font)
@@ -223,7 +223,7 @@ class Overlay:
         self._texts: dict[str, str] = {}
 
         self.root = tk.Tk()
-        self.root.title("JARVIS icon")
+        self.root.title("Spideyy icon")
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.configure(bg=KEY)
@@ -235,6 +235,7 @@ class Overlay:
         # The smooth orb (orb.py) on a per-pixel-alpha window; the old flat canvas drawing is the fallback.
         self.layered = None
         self.orb = OrbState()
+        self._act = "idle"
         try:
             if os.name == "nt":
                 self.layered = LayeredWindow(int(self.root.wm_frame(), 16))
@@ -307,7 +308,7 @@ class Overlay:
         m.add_command(label="Talk", command=self._talk)
         m.add_command(label="Stop talking", command=self._pause, state="normal" if self._speaking() else "disabled")
         m.add_command(label="Turn sound off" if (self.data or {}).get("sound", True) else "Turn sound on", command=self._toggle_sound)
-        m.add_command(label="Open JARVIS", command=self._open_window)
+        m.add_command(label="Open Spideyy", command=self._open_window)
         self._hide_panel()
         m.tk_popup(e.x_root, e.y_root)
 
@@ -360,7 +361,7 @@ class Overlay:
             self._texts[key] = text
             widget.configure(text=text, **extra)
 
-    def _button(self, parent, text: str, cmd, bg: str = "#1f4a44", fg: str = FG, font=SMALL) -> Pill:
+    def _button(self, parent, text: str, cmd, bg: str = "#fbdcdc", fg: str = FG, font=SMALL) -> Pill:
         return Pill(parent, text, cmd, bg=bg, fg=fg, font=font)
 
     # -- the hover card ------------------------------------------------------------------------------------------------------
@@ -408,7 +409,7 @@ class Overlay:
         self.entry = tk.Entry(field.inner, font=FONT, bg=CARD, fg=FG, insertbackground=FG, relief="flat", highlightthickness=0, bd=0)
         self.entry.pack(fill="x", ipady=2, padx=4)
         self.entry.bind("<Return>", lambda _e: self._send())
-        self._button(self.box, "➤", self._send, bg="#0a6a61").pack(side="right")
+        self._button(self.box, "➤", self._send, bg=ACCENT, fg="#ffffff").pack(side="right")
 
         self.last_toggle = tk.Label(p, text="˅  Last reply", font=SMALL, fg=MUTED, bg=BG, anchor="w", cursor="hand2")
         self.last_toggle.pack(fill="x", padx=12, pady=(6, 0))
@@ -449,13 +450,13 @@ class Overlay:
         self._place_panel()
 
     def _on_orb(self) -> bool:
-        """The pointer is over the visible puck (a circle), not just the square window around its shadow."""
+        """The pointer is over him, not just the square window around him."""
         try:
             px, py = self.root.winfo_pointerxy()
             cx, cy = self.root.winfo_rootx() + ORB / 2, self.root.winfo_rooty() + ORB / 2
         except tk.TclError:
             return False
-        return abs(px - cx) <= 30 and abs(py - cy) <= 18
+        return abs(px - cx) <= 34 and abs(py - cy) <= 44
 
     def _show_panel(self):
         self.outside_since = None
@@ -474,7 +475,7 @@ class Overlay:
         h = self.panel.winfo_reqheight()
         ox, oy = self.root.winfo_x(), self.root.winfo_y()
         ax, ay, aw, ah = self._area()
-        pad = ORB // 2 - 24  # the transparent margin around the visible orb
+        pad = ORB // 2 - 36  # the transparent margin around him
         left = ox + pad - PANEL_W - 6
         x = int(left + slide) if left >= ax else int(ox + ORB - pad + 6 - slide)
         y = max(ay + 4, min(oy + ORB - pad - h, ay + ah - h - 4))
@@ -509,8 +510,8 @@ class Overlay:
         self.offer_row = tk.Frame(b, bg=BG)  # a question JARVIS asked: one button per answer, shown instead of Allow / Deny
         self._offer_choices: list[str] = []
         row.pack(fill="x", padx=8, pady=(0, 7))
-        self._button(row, "✓ Allow", lambda: self._decide_current(True), bg="#166534").pack(side="left")
-        self._button(row, "✕ Deny", lambda: self._decide_current(False), bg="#7f1d1d").pack(side="left", padx=6)
+        self._button(row, "✓ Allow", lambda: self._decide_current(True), bg="#15703a", fg="#ffffff").pack(side="left")
+        self._button(row, "✕ Deny", lambda: self._decide_current(False), bg="#5b4546", fg="#ffffff").pack(side="left", padx=6)
         self.bar_count = tk.Label(row, text="", font=SMALL, fg=MUTED, bg=BG)
         self.bar_count.pack(side="right")
         self.current_approval: str | None = None
@@ -561,7 +562,7 @@ class Overlay:
                 self._button(self.offer_row, choice, lambda c=choice: self._choose(c)).pack(anchor="w", pady=1)
             self.bar_row.pack_forget()
             self.offer_row.pack(fill="x", padx=8, pady=(0, 7))
-        self._set_text("bar_title", self.bar_title, "JARVIS asks")
+        self._set_text("bar_title", self.bar_title, "Spideyy asks")
         self._set_text("bar_text", self.bar_text, elide(offer["question"], 160))
         if not self.bar_fade.shown:
             self.bar_fade.show()
@@ -669,7 +670,7 @@ class Overlay:
         if state in ("recording", "listening", "speaking"):
             grow = 2 + 2 * math.sin(self.phase * 1.6)
             c.create_oval(cx - r - grow, cy - r - grow, cx + r + grow, cy + r + grow, outline=color, width=1)
-        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#0b1220", outline=color, width=3)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#ffffff", outline=color, width=3)
         if state in ("thinking", "executing", "transcribing", "loading"):
             c.create_arc(cx - r + 5, cy - r + 5, cx + r - 5, cy + r - 5, start=(self.phase * 120) % 360, extent=100, style="arc", outline=color, width=3)
         if waiting:  # an amber arc sweeping round the rim: something needs you
@@ -787,11 +788,12 @@ class Overlay:
         heard = (((self.data or {}).get("voice") or {}).get("stats") or {}).get("level")
         self.orb.level = None if heard is None else min(1.0, heard / FULL_LOUDNESS)
         self.orb.hover = self._on_orb()
+        if act(self.orb) != self._act:  # a new act plays from its first frame
+            self._act, self.orb.start = act(self.orb), self.orb.t
         self.orb.timer = self._nearest_timer()
         self.orb.projects = self._project_colors()
         if self.panel_fade.shown and self.orb.timer is not None:
             self._render_timers()  # the countdown ticks every second, not only when new data arrives
-        self.orb.color = ease_color(self.orb.color, ORB_COLORS.get(state, ORB_COLORS["idle"]), 0.16)
         try:
             self.layered.show(render(self.orb))
         except Exception:  # noqa: BLE001 - fall back to the flat drawing rather than lose the icon
@@ -805,14 +807,14 @@ class Overlay:
         d = self.data
         state = self._state()
         if not d:
-            self._set_text("note", self.note, "JARVIS isn't running")
+            self._set_text("note", self.note, "Spideyy isn't running")
             return
         self._render_projects(d.get("projects") or {})
         ex = d.get("last") or {}
         self._set_text("you", self.you, "You: " + elide(ex.get("request") or "-", 80))
         self._set_text("reply", self.reply, elide(ex.get("reply") or "-", 360))
         talking = state == "speaking" or bool((d.get("voice") or {}).get("talking"))
-        self.pause_btn.set_fg(FG if talking else "#4f6f68")  # lit only while there is something to pause
+        self.pause_btn.set_fg(FG if talking else "#c9a3a5")  # lit only while there is something to pause
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()
@@ -929,10 +931,10 @@ class Overlay:
 
 
 def keep_on_screen(x: int, y: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
-    """The capsule stays wholly inside the work area (its transparent margin may hang over). A saved position had left
+    """He stays wholly inside the work area (the transparent margin may hang over). A saved position had left
     half of the icon off the right edge, where it could not be hovered or clicked."""
     ax, ay, aw, ah = area
-    return max(ax - 6, min(x, ax + aw - ORB + 6)), max(ay - 18, min(y, ay + ah - ORB + 18))
+    return max(ax - 6, min(x, ax + aw - ORB + 6)), max(ay, min(y, ay + ah - ORB))
 
 
 def caption_for(state: str, data: dict) -> tuple[str, str]:
@@ -981,7 +983,7 @@ def _alive(pid: int) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="jarvis.overlay")
-    ap.add_argument("--parent", type=int, default=None, help="exit when this process (the JARVIS desktop app) ends")
+    ap.add_argument("--parent", type=int, default=None, help="exit when this process (the Spideyy desktop app) ends")
     args = ap.parse_args(argv)
     s = load_settings()
     Overlay(Api(s.port, s.api_token()), s, args.parent).run()

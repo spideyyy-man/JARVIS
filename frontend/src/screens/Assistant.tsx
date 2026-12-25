@@ -24,11 +24,11 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   const [saveError, setSaveError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const vs = settings?.voice;
-  const wake = v.local ? "Jarvis" : (vs?.wake_word || "jarvis").split(",")[0].trim();
+  const wake = v.local || !vs?.wake_word || ["spideyy", "jarvis"].includes(vs.wake_word) ? "Spideyy" : vs.wake_word.split(",")[0].trim();
   const speakReplies = vs?.speak_replies !== false;
   const lang = vs?.language === "auto" ? "auto" : vs?.language?.startsWith("ta") ? "ta-IN" : "en-IN";
 
-  // the server's "speaking" counts too: with the offline listener JARVIS says the reply itself after the page went idle
+  // the server's "speaking" counts too: with the offline listener Spideyy says the reply itself after the page went idle
   const state: AssistantState = v.phase === "thinking" ? (server === "executing" ? "executing" : "thinking") : v.phase !== "idle" ? v.phase : server === "error" || server === "speaking" ? server : "idle";
   const busy = v.phase === "thinking" || v.phase === "speaking";
   // Opened by the hotkey/tray while no window existed (#/assistant/listen): start listening once, then drop the flag.
@@ -56,16 +56,16 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   };
 
   const live = v.interim;
-  // the big voice mark greets an empty screen; once there is something to read it shrinks into one row
+  // the big Spideyy greets an empty screen; once there is something to read it shrinks into one row
   const talking = v.turns.length > 0 || !!v.reply || !!live || v.replyStreaming || pending.length > 0;
   const armed = v.wakeMode || (v.local && !!vs?.wake_on_start);
   return (
     <div className={`asst ${talking ? "has-log" : ""}`} data-testid="assistant" data-phase={v.phase}>
       <section className="asst-stage" data-testid="voice-stage">
-        {/* the voice mark is the button: press it to talk, press again to stop */}
+        {/* Spideyy is the button: press it to talk, press again to stop */}
         <button type="button" className={`talk ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
           aria-pressed={v.capturing} aria-label={busy ? "Interrupt and talk" : v.capturing ? "Stop listening" : "Talk"}>
-          <Orb state={state} size={talking ? "sm" : "lg"} level={getLevel} />
+          <Orb state={state} size={talking ? "sm" : "lg"} needsYou={pending.length > 0} level={getLevel} />
         </button>
         {!talking && <h1 className="hello">{greeting()}<Name /></h1>}
         <div className="asst-caption" data-testid="voice-caption">{state !== "idle" ? CAPTION[state] : pending.length ? `${pending.length === 1 ? "One thing needs" : `${pending.length} things need`} your yes.` : talking ? "Ready" : "Nothing is waiting for you."}</div>
@@ -128,7 +128,7 @@ function Name() {
   return <>{name ? `, ${name}` : ""}</>;
 }
 
-/** An empty conversation shows the owner's own day: what JARVIS knows and did, then things to ask. */
+/** An empty conversation shows the owner's own day: what Spideyy knows and did, then things to ask. */
 function Today({ armed, wake }: { armed: boolean; wake: string }) {
   const rev = useStore((s) => s.rev.tool);
   const memory = useApi(api.memory, [rev]);
@@ -153,7 +153,7 @@ function Today({ armed, wake }: { armed: boolean; wake: string }) {
         <div className="asst-try" data-testid="try-chips">
           {TRY.map((t) => <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>)}
         </div>
-        <p className="dim">{armed ? <>Say “{wake}”, or press the kolam.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press the kolam, or type.</>}</p>
+        <p className="dim">{armed ? <>Say “{wake}”, or press me.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press me, or type.</>}</p>
       </section>
     </div>
   );

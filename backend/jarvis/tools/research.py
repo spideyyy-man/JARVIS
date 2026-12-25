@@ -269,7 +269,7 @@ def shared_memory_propose(ctx: ToolContext, content: str, kind: str = "fact", sc
 
 
 def shared_memory_review(ctx: ToolContext, memory_id: str, decision: str, note: str = "", supersede_id: str = "") -> dict:
-    raise SecurityError("JARVIS cannot approve or reject durable memory. The owner must review proposals in the JARVIS interface.")
+    raise SecurityError("Spideyy cannot approve or reject durable memory. The owner must review proposals in the Spideyy interface.")
 
 
 def conversation_search(ctx: ToolContext, query: str, limit: int = 8) -> dict:
@@ -283,7 +283,7 @@ def register(reg: ToolRegistry) -> None:
     reg.register(Tool("fetch_url", "Download a public web page and return its readable text.", {"url": S, "max_chars": I}, fetch_url, required=["url"], timeout=30))
     reg.register(Tool("github_repo_info", "Facts about a GitHub repository: stars, activity, license, latest release.", {"repo": S}, github_repo_info, required=["repo"], timeout=30))
     reg.register(Tool("list_sources", "Every source actually retrieved so far in this task. Only these may be cited.", {}, list_sources))
-    reg.register(Tool("save_report", "Save a research report (markdown) to JARVIS's reports folder. Citations are checked against retrieved sources.", {"title": S, "markdown": S}, save_report, required=["title", "markdown"]))
+    reg.register(Tool("save_report", "Save a research report (markdown) to Spideyy's reports folder. Citations are checked against retrieved sources.", {"title": S, "markdown": S}, save_report, required=["title", "markdown"]))
     reg.register(Tool("kb_ingest", "Index a file or a whole folder (PDF, DOCX, TXT, Markdown, code) into a knowledge space.", {"path": S, "space": S}, kb_ingest, required=["path"], timeout=300))
     reg.register(Tool("kb_search", "Retrieve passages from the user's indexed documents. Use for questions that should be answered from their own material.", {"query": S, "space": S, "limit": I}, kb_search, required=["query"]))
     reg.register(Tool("kb_list", "List knowledge spaces and indexed documents.", {"space": S}, kb_list))
@@ -292,4 +292,4 @@ def register(reg: ToolRegistry) -> None:
     reg.register(Tool("recall", "Look up long-term memories relevant to a query.", {"query": S}, recall, required=["query"]))
     reg.register(Tool("conversation_search", "Full-text search over previous conversations.", {"query": S, "limit": I}, conversation_search, required=["query"]))
     reg.register(Tool("shared_memory_search", "Search approved cross-agent memory. Project scope is filtered; unreviewed proposals are never returned.", {"query": S, "project": S, "limit": I}, shared_memory_search, required=["query"]))
-    reg.register(Tool("shared_memory_propose", "Propose a durable fact, decision, constraint or lesson for shared memory. Proposals remain inactive until the owner reviews them in the JARVIS interface.", {"content": S, "kind": {"type": "string", "enum": ["fact", "decision", "constraint", "lesson", "pattern", "project_state", "artifact"]}, "scope": {"type": "string", "enum": ["global", "project", "agent"]}, "project": S, "confidence": {"type": "number"}, "tags": {"type": "array", "items": S}, "evidence": {"type": "object"}}, shared_memory_propose, required=["content"], writes_memory=True))
+    reg.register(Tool("shared_memory_propose", "Propose a durable fact, decision, constraint or lesson for shared memory. Proposals remain inactive until the owner reviews them in the Spideyy interface.", {"content": S, "kind": {"type": "string", "enum": ["fact", "decision", "constraint", "lesson", "pattern", "project_state", "artifact"]}, "scope": {"type": "string", "enum": ["global", "project", "agent"]}, "project": S, "confidence": {"type": "number"}, "tags": {"type": "array", "items": S}, "evidence": {"type": "object"}}, shared_memory_propose, required=["content"], writes_memory=True))

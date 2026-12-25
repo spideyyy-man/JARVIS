@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { voice } from "../store";
 
-/** Why JARVIS may not be answering, and the buttons for a question it asked. */
+/** Why Spideyy may not be answering, and the buttons for a question it asked. */
 export function AskBar() {
   const [now, setNow] = useState<Awaited<ReturnType<typeof api.overlay>>>({ offer: null, problem: "" });
 

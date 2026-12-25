@@ -124,7 +124,7 @@ def find_window(profile: Path) -> int | None:
             return True
         title = ctypes.create_unicode_buffer(256)
         user32.GetWindowTextW(hwnd, title, 256)
-        if "JARVIS" not in title.value:
+        if "Spideyy" not in title.value:
             return True
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -242,7 +242,7 @@ def start_server(jarvis: Jarvis) -> tuple[uvicorn.Server, threading.Thread]:
     while not server.started and thread.is_alive() and time.time() < deadline:
         time.sleep(0.05)
     if not server.started:
-        raise RuntimeError(f"JARVIS server did not start on port {jarvis.settings.port} (is it already running?)")
+        raise RuntimeError(f"Spideyy server did not start on port {jarvis.settings.port} (is it already running?)")
     return server, thread
 
 
@@ -328,13 +328,13 @@ def tray_icon(jarvis: Jarvis, on_quit):
     import pystray
     from PIL import Image
 
-    from .orb import OrbState, render
+    from .orb import ASSETS
 
-    img = render(OrbState()).resize((64, 64), Image.LANCZOS)
-    menu = pystray.Menu(pystray.MenuItem("Open JARVIS", lambda: bring_up(jarvis), default=True),
-                        pystray.MenuItem(f"Talk to JARVIS ({HOTKEY_LABEL})", lambda: talk(jarvis)),
+    img = Image.open(ASSETS / "face.png").resize((64, 64), Image.LANCZOS)
+    menu = pystray.Menu(pystray.MenuItem("Open Spideyy", lambda: bring_up(jarvis), default=True),
+                        pystray.MenuItem(f"Talk to Spideyy ({HOTKEY_LABEL})", lambda: talk(jarvis)),
                         pystray.MenuItem("Quit", lambda icon: (icon.stop(), on_quit())))
-    return pystray.Icon("jarvis", img, "JARVIS", menu)
+    return pystray.Icon("jarvis", img, "Spideyy", menu)
 
 
 LOG_MAX_BYTES = 2_000_000
@@ -351,7 +351,7 @@ def console_to_log(log: Path) -> bool:
     if log.is_file() and log.stat().st_size > LOG_MAX_BYTES:
         log.replace(log.with_suffix(".log.1"))  # keep one previous file
     stream = open(log, "a", encoding="utf-8", buffering=1, errors="replace")  # noqa: SIM115 - lives as long as the process
-    stream.write(f"\n--- JARVIS started {time.strftime('%Y-%m-%d %H:%M:%S')} (pid {os.getpid()}) ---\n")
+    stream.write(f"\n--- Spideyy started {time.strftime('%Y-%m-%d %H:%M:%S')} (pid {os.getpid()}) ---\n")
     sys.stdout = sys.stdout or stream
     sys.stderr = sys.stderr or stream
     return True
@@ -374,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Removed {path}")
         else:
             path.write_text(autostart_script(sys.executable, os.getcwd()))
-            print(f"JARVIS will start when you sign in ({path})")
+            print(f"Spideyy will start when you sign in ({path})")
         return 0
 
     jarvis = Jarvis()
@@ -382,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         # Started again (desktop shortcut) while JARVIS is running: show the running one instead of failing on the port.
         if not args.no_window:
             bring_up(jarvis)
-        print("  JARVIS is already running - brought its window to the front.")
+        print("  Spideyy is already running - brought its window to the front.")
         return 0
     if platform.system() == "Windows":
         try:  # a voice request must not wait behind background apps (seen: one took 912 s while the CPU was full)
@@ -394,8 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     jarvis.settings.listen_on_start = True  # the offline listener, if its packages are installed and the user has not turned it off
     jarvis.settings.watch_agents = True  # the icon's projects list: which projects have AI agents working on them
     server, thread = start_server(jarvis)
-    wake = "Hey Jarvis" if jarvis.voice.status()["running"] else jarvis.settings.wake_word
-    print(f"\n  JARVIS is running in the background. Say \"{wake}\", hold {PTT_LABEL} to talk, press {HOTKEY_LABEL} for one-shot listening, or use the floating icon or tray.\n"
+    wake = "Hey Spideyy" if jarvis.voice.status()["running"] else jarvis.settings.wake_word
+    print(f"\n  Spideyy is running in the background. Say \"{wake}\", hold {PTT_LABEL} to talk, press {HOTKEY_LABEL} for one-shot listening, or use the floating icon or tray.\n"
           f"  Model chain: {' -> '.join(p['name'] for p in jarvis.provider_info()['chain'])}\n")
     profile = jarvis.settings.data_dir / "ui-profile"
     if not args.no_window:

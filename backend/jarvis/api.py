@@ -183,7 +183,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         yield
         await j.stop()
 
-    app = FastAPI(title="JARVIS", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Spideyy", version=__version__, lifespan=lifespan)
     app.state.jarvis = j
     ctx = lambda: ToolContext(j, agent="user", actor="ui")  # noqa: E731
 
@@ -199,7 +199,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         path = request.url.path
         control_plane_memory_path = "/api/integrations/control-plane/memory-search"
         if path.startswith("/api/") and path not in ("/api/auth", "/api/health", control_plane_memory_path) and not path.startswith("/api/agent/v1/") and not authorized(request.headers, request.cookies):
-            return JSONResponse({"detail": "Missing or invalid JARVIS token. Open the link printed when JARVIS started."}, status_code=401)
+            return JSONResponse({"detail": "Missing or invalid Spideyy token. Open the link printed when Spideyy started."}, status_code=401)
         try:
             return await call_next(request)
         except SecurityError as e:
@@ -1075,9 +1075,9 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             return {"available": False, "installed": installed, "latest": None}
         available = bool(installed and installed != "unknown" and latest != installed)
         if available:
-            title = f"JARVIS update available: {latest}"
+            title = f"Spideyy update available: {latest}"
             if not j.db.one("SELECT id FROM notifications WHERE title=? LIMIT 1", (title,)):
-                note = j.db.notify("info", title, f"Installed: {installed}. Available: {latest}. Run Update-JARVIS.bat when JARVIS is idle.")
+                note = j.db.notify("info", title, f"Installed: {installed}. Available: {latest}. Run Update-JARVIS.bat when Spideyy is idle.")
                 j.bus.emit("notification", notification=note)
         return {"available": available, "installed": installed, "latest": latest}
 
@@ -1190,7 +1190,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             j.connector.attempt("pairing - waiting for your approval", origin)
             res = await j.executor.call("connector_pair", {"extension": origin, "browser": name}, ToolContext(j, agent="user", actor="connector"))
             if j.voice.speaker and j.voice.listener:
-                j.voice.say_aloud(f"A browser extension in {name} wants to connect. Approve it on the JARVIS icon.")
+                j.voice.say_aloud(f"A browser extension in {name} wants to connect. Approve it on the Spideyy icon.")
             async def decided() -> bool:
                 """Approved (the tool ran) or denied (the approval says so) - whichever comes first."""
                 while True:
@@ -1254,6 +1254,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
             j.bus.emit("connector.changed", **j.connector.status())
 
     # -- frontend -------------------------------------------------------------------------------------
+    app.mount("/spideyy", StaticFiles(directory=Path(__file__).parent / "assets" / "spideyy"), name="spideyy")
     if FRONTEND_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 

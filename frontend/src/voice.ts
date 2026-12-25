@@ -35,7 +35,7 @@ export interface VoiceState {
   conversationId: string | null;
   turns: VoiceTurn[];
   listenLang: string; // the language speech is being recognised in right now (in auto mode it follows the user)
-  local: boolean; // the offline listener on the JARVIS server hears the user (wake word + recognition); the page only speaks
+  local: boolean; // the offline listener on the Spideyy server hears the user (wake word + recognition); the page only speaks
   localState: string; // its state: waiting | recording | transcribing | loading | error
 }
 export interface VoiceDeps {
@@ -65,7 +65,7 @@ const win = () => window as unknown as Win;
 const recCtor = () => win().SpeechRecognition || win().webkitSpeechRecognition;
 const synth = () => win().speechSynthesis;
 
-const DEFAULTS: VoiceSettings = { wake_word: "jarvis", continuous: false, voice_name: "", rate: 1, speak_replies: true, language: AUTO };
+const DEFAULTS: VoiceSettings = { wake_word: "spideyy", continuous: false, voice_name: "", rate: 1, speak_replies: true, language: AUTO };
 
 /** Turn Markdown into plain speakable text. */
 export function speakable(md: string): string {
@@ -104,7 +104,7 @@ export class VoiceEngine {
   private audio: { ctx: AudioContext; analyser: AnalyserNode; stream: MediaStream; buf: Uint8Array<ArrayBuffer> } | null = null;
   private micRequested = false;
   private autoLang = loadAutoLang();
-  private serverSpeaks = false; // the JARVIS server says this turn's reply itself (offline listener + Windows voices)
+  private serverSpeaks = false; // the Spideyy server says this turn's reply itself (offline listener + Windows voices)
 
   constructor(private deps: VoiceDeps) {
     this.s = {
@@ -132,7 +132,7 @@ export class VoiceEngine {
   }
   private onLocalWake() {
     if (!this.s.local) return;
-    if (this.busy) this.interrupt(); // "Hey Jarvis" over a reply: stop talking and listen
+    if (this.busy) this.interrupt(); // "Hey Spideyy" over a reply: stop talking and listen
     this.set({ phase: "listening", wakeHeardAt: Date.now(), interim: "Listening…", capturing: true });
     this.deps.report("listening");
   }
@@ -255,7 +255,7 @@ export class VoiceEngine {
   setContinuous(on: boolean) {
     this.cfg.continuous = on;
   }
-  /** Mic button: interrupts JARVIS if it is talking/thinking, otherwise toggles push-to-talk capture. */
+  /** Mic button: interrupts Spideyy if it is talking/thinking, otherwise toggles push-to-talk capture. */
   toggleMic() {
     if (this.s.local) return this.startLocal();
     if (this.busy) {
@@ -316,7 +316,7 @@ export class VoiceEngine {
     }
   }
   /** Typed input (also the fallback when speech recognition is unavailable). */
-  /** JARVIS speaks first (a due reminder, the daily briefing). Never talks over an ongoing exchange. */
+  /** Spideyy speaks first (a due reminder, the daily briefing). Never talks over an ongoing exchange. */
   announce(text: string) {
     if (this.busy) return;
     const say = speakable(text);
@@ -444,7 +444,7 @@ export class VoiceEngine {
     const any = `${interim} ${finals.join(" ")}`.trim();
     if (!any || this.isEcho(any)) return;
     if (this.busy) {
-      // barge-in: the user started speaking over JARVIS
+      // barge-in: the user started speaking over Spideyy
       this.interrupt();
       this.armedUntil = Date.now() + 8000;
     }

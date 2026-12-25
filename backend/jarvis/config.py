@@ -86,7 +86,7 @@ class Settings:
     stt_provider: str = "browser"
     tts_provider: str = "browser"
     voice_base_url: str = ""
-    wake_word: str = "jarvis"
+    wake_word: str = "spideyy"
     stt_model: str = "whisper-1"
     listen_on_start: bool = False  # set by the desktop app: run the offline listener (tests and the bare server do not)
     watch_agents: bool = False  # set by the desktop app: scan for AI agents working on projects (workspace.py); tests do not
@@ -191,7 +191,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         stt_provider=env("JARVIS_STT_PROVIDER", "browser"),
         tts_provider=env("JARVIS_TTS_PROVIDER", "browser"),
         voice_base_url=env("JARVIS_VOICE_BASE_URL", ""),
-        wake_word=env("JARVIS_WAKE_WORD", "jarvis"),
+        wake_word=env("JARVIS_WAKE_WORD", "spideyy"),
         embedder=env("JARVIS_EMBEDDER", "hashing"),
         stt_model=env("JARVIS_STT_MODEL", "whisper-1"),
         stt_local_model=env("JARVIS_STT_LOCAL_MODEL", "small"),

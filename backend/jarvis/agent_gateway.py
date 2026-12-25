@@ -55,7 +55,7 @@ class AgentGateway:
         return {
             "agent": self.public_agent(self.get(agent_id)),
             "token": token,
-            "token_notice": "Shown once. Store it in the agent's local secret store; JARVIS stores only its hash.",
+            "token_notice": "Shown once. Store it in the agent's local secret store; Spideyy stores only its hash.",
         }
 
     @staticmethod

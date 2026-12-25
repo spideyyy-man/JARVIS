@@ -1,58 +1,33 @@
 :root {
-  /* One family with the desktop kolam (backend/jarvis/orb.py): jasmine paper, peacock green, marigold for "needs you". */
-  --bg: #f1f5ef;
-  --panel: #fdfefc;
-  --panel-solid: #fdfefc;
-  --panel-hi: #e5eee7;
-  --sunken: #e9f0ea;
-  --line: #d6e2da;
-  --line-strong: #b9cdc2;
-  --text: #0f2f2b;
-  --text-2: #33524d;
-  --text-3: #56706a;
-  --accent: #0a6a61;
+  /* Spideyy's suit: red and white. Always light, whatever Windows uses: the owner asked for no black theme. */
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --panel-solid: #ffffff;
+  --panel-hi: #fdeced;
+  --sunken: #fbf4f4;
+  --line: #f1dcdd;
+  --line-strong: #dfb9bb;
+  --text: #26100f;
+  --text-2: #573334;
+  --text-3: #7a5a5b;
+  --accent: #c8101c;
   --on-accent: #ffffff;
   --cyan: var(--accent); /* older names, used across the screens */
   --blue: var(--accent);
   --amber: #965500;
-  --red: #b7352b;
+  --red: #96101e;
   --green: #1d7a4d;
   --violet: #6b4bc4;
-  --capsule: #0f3b37;
-  --mark: #f4f1e4;
-  --marigold: #f2aa1f;
   --radius: 14px;
   --radius-sm: 10px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Nirmala UI", sans-serif;
-  /* JARVIS's own words are set in a book serif, so they read as someone talking */
-  --voice: "Sitka Text", "Sitka", Cambria, Georgia, "Nirmala UI", serif;
+  /* headings: tall and tight, like a comic title */
+  --voice: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", "Nirmala UI", sans-serif;
   --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
-  --shadow: 0 8px 28px rgba(12, 44, 38, 0.18);
+  --shadow: 0 8px 28px rgba(80, 8, 14, 0.16);
   --rail-w: 204px;
   --top-h: 54px;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0c201e;
-    --panel: #132d2a;
-    --panel-solid: #132d2a;
-    --panel-hi: #1b3b37;
-    --sunken: #081917;
-    --line: #234641;
-    --line-strong: #35605a;
-    --text: #eef4ec;
-    --text-2: #c2d6ce;
-    --text-3: #8fada4;
-    --accent: #5fd0bd;
-    --on-accent: #052623;
-    --amber: #f5b23d;
-    --red: #ff8a7d;
-    --green: #7ad69a;
-    --violet: #b7a2f5;
-    --capsule: #12443e;
-    --shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
-  }
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }

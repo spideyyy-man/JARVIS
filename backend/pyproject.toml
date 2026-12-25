@@ -35,6 +35,8 @@ requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 [tool.setuptools.dynamic]
 version = {attr = "jarvis.__version__"}
+[tool.setuptools.package-data]
+jarvis = ["assets/spideyy/*"]
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
 [tool.pytest.ini_options]

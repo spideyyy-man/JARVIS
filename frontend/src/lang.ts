@@ -1,10 +1,10 @@
-// Automatic language for speaking with JARVIS in English and Tamil.
+// Automatic language for speaking with Spideyy in English and Tamil.
 //
 // Browsers cannot detect the spoken language: the Web Speech API recognises one language at a time, chosen before
-// the user speaks (`recognition.lang`). So "auto" decides which language to listen in from what JARVIS can see:
+// the user speaks (`recognition.lang`). So "auto" decides which language to listen in from what Spideyy can see:
 //   - the language the user last spoke or typed (it sticks until there is a reason to change);
 //   - asking for it: "Jarvis, Tamil" / "ஜார்விஸ், தமிழ்ல பேசு" / "Jarvis, English" / "இங்கிலீஷ்ல பேசு";
-//   - greeting in Tamil: "Vanakkam Jarvis" heard by the English recogniser switches to Tamil;
+//   - greeting in Tamil: "Vanakkam Spideyy" heard by the English recogniser switches to Tamil;
 //   - evidence in the transcript: the Tamil recogniser writes English speech in Latin letters, so a sentence with no
 //     Tamil letters at all switches back to English; typing in Tamil or English sets the language too.
 // Replies are spoken in the language of the reply text (Tamil script -> a Tamil voice), whatever is being listened to.
@@ -52,13 +52,13 @@ export function replyVoiceLang(text: string, chosen: string): string {
   return chosen === AUTO ? EN : chosen;
 }
 
-const WAKE = String.raw`(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis|ஜார்விஸ்|ஜார்விஸ|ஜார்வீஸ்)`;
+const WAKE = String.raw`(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis|spide?yy?|ஸ்பைடி|ஜார்விஸ்|ஜார்விஸ|ஜார்வீஸ்)`;
 const ASK_TA = String.raw`(?:(?:speak|talk|reply|answer|switch(?:\s+to)?|change(?:\s+to)?)\s+)?(?:in\s+)?tamil(?:\s+please)?|தமிழ்(?:\s*(?:ல|லே|ில்|இல்|லயே))?(?:\s*(?:பேசு|பேசுங்க|பேசுங்கள்|பேசலாம்|சொல்லு|சொல்லுங்க))?`;
 const ASK_EN = String.raw`(?:(?:speak|talk|reply|answer|switch(?:\s+to)?|change(?:\s+to)?)\s+)?(?:in\s+)?english(?:\s+please)?|(?:இங்கிலீஷ்|இங்கிலிஷ்|ஆங்கிலம்|ஆங்கிலத்தில்)(?:\s*(?:ல|லே|ில்|இல்))?(?:\s*(?:பேசு|பேசுங்க|பேசுங்கள்|பேசலாம்|சொல்லு|சொல்லுங்க))?`;
 const VANAKKAM = String.raw`v[ae]n+[ae]k+[ae]m+|vanakam|வணக்கம்`;
 const clean = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
-/** A request to change the listening language, or null. `direct` = said without the wake word, while JARVIS was
+/** A request to change the listening language, or null. `direct` = said without the wake word, while Spideyy was
  * already listening for a command. Only whole utterances count, so "translate this into Tamil" is not a switch. */
 export function languageSwitch(text: string, direct = false): typeof TA | typeof EN | null {
   const t = clean(text);
@@ -84,7 +84,7 @@ export function typedLang(current: string, text: string): string {
   return s === "ta" ? TA : s === "en" && text.trim().split(/\s+/).length >= 2 ? EN : current;
 }
 
-/** What JARVIS says after switching. */
+/** What Spideyy says after switching. */
 export function switchedMessage(lang: string): string {
   return lang === TA ? "சரி, தமிழில் பேசலாம். சொல்லுங்கள்." : "Okay, English. Go ahead.";
 }

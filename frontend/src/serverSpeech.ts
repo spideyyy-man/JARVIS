@@ -2,7 +2,7 @@
 // (JARVIS_STT_PROVIDER / JARVIS_TTS_PROVIDER = openai_compat), this installs drop-in replacements for the
 // browser's SpeechRecognition / speechSynthesis. The VoiceEngine reads those from `window` at call time,
 // so wake word, push-to-talk, continuous mode and barge-in all work unchanged - but the audio goes to
-// YOUR models through the JARVIS backend instead of the browser vendor's speech service.
+// YOUR models through the Spideyy backend instead of the browser vendor's speech service.
 
 interface VoiceConfig { stt: { provider: string; server_side: boolean }; tts: { provider: string; server_side: boolean } }
 type W = Window & Record<string, unknown>;

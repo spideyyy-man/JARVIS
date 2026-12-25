@@ -393,8 +393,8 @@ class WorkspaceWatcher:
         "working", "at"} - every project keeps the same colour while it runs (icon arcs and hover rows match)."""
         groups = {k: {kk: v for kk, v in g.items() if kk not in ("pids", "folder")} for k, g in self._groups().items()}
         for extra in self.extra():
-            g = groups.setdefault("jarvis:" + extra.get("name", "JARVIS"), {"name": extra.get("name", "JARVIS"), "group": "this assistant", "agents": []})
-            g["agents"].append({"kind": extra.get("kind", "JARVIS agent"), "busy": True})
+            g = groups.setdefault("jarvis:" + extra.get("name", "Spideyy"), {"name": extra.get("name", "Spideyy"), "group": "this assistant", "agents": []})
+            g["agents"].append({"kind": extra.get("kind", "Spideyy agent"), "busy": True})
         colors = assign_colors(list(groups))
         projects = []
         for key, g in groups.items():

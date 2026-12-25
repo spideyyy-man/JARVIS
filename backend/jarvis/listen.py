@@ -59,7 +59,10 @@ SHRUTI_ROUTE_BELOW = 0.45  # ask the bilingual model to recheck a weak Whisper l
 # Prompt for the plain-"Jarvis" check: naming the look-alikes lets the model tell them apart. Measured on 9 cases
 # (synthetic voices + the owner's real "JARVIS, I want you..." and "Hey JARVIS"): 9/9 with this prompt; 5/9 with no
 # prompt ("Jair is", "Jardus"); a prompt starting "Jarvis," made it write "Jarvis" before "Javascript is fun".
-VERIFY_PROMPT = "Jarvis, Travis, JavaScript, service, nervous."
+# "Spidey" (2026-12-25), 4-5 Windows voices: heard 11 of 12 with "hey spider" accepted; 0 false wakes on JavaScript, speedy,
+# "I spied", service. Known false wake: "Spider in the kitchen" was written "Spidey ..." for 3 of 4 voices; Jarvis 4 of 5.
+# With Spidey first in the prompt it wrote "Jarvis script is fun". Not measured on the owner's voice.
+VERIFY_PROMPT = "Jarvis, Travis, JavaScript, service, nervous. Spidey, spider, speedy."
 RETRY_MARGIN = 0.15
 VERIFY_GAP = 1.0  # s between plain-"Jarvis" checks, so background chatter cannot keep the CPU busy
 # Plain "Jarvis" is caught by a streaming keyword spotter (sherpa-onnx, zipformer trained on GigaSpeech, 3.3M parameters,
@@ -70,7 +73,8 @@ VERIFY_GAP = 1.0  # s between plain-"Jarvis" checks, so background chatter canno
 KWS_FOLDER = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 KWS_TAG = "epoch-12-avg-2-chunk-16-left-64"
 KWS_BOOST, KWS_THRESHOLD = 2.0, 0.2
-KWS_KEYWORDS = ("\u2581JA R VI S @JARVIS", "\u2581HE Y \u2581JA R VI S @HEY_JARVIS")  # the model's BPE pieces for the words
+KWS_KEYWORDS = ("\u2581JA R VI S @JARVIS", "\u2581HE Y \u2581JA R VI S @HEY_JARVIS",
+                "\u2581SP ID E Y @SPIDEYY", "\u2581SP ID Y @SPIDY", "\u2581HE Y \u2581SP ID E Y @HEY_SPIDEYY")  # the model's BPE pieces for the words
 KWS_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
            "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2")
 KWS_SHA256 = "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a"
@@ -84,7 +88,7 @@ SECOND_CHANCE_MAX = 2.5  # s of speech checked whole; longer utterances are chec
 PERSONAL_CANDIDATE = 0.85
 
 
-def sounds_like_jarvis(text: str) -> int | None:
+def sounds_like_jarvis(text: str, name: str = "jarvis") -> int | None:
     """Where a word that sounds like "Jarvis" ends in the first three words of `text`, or None. How Whisper spelled the
     owner's "Jarvis": Jarrus, Dharis, Darvish, Jodders, "And Jodabis" (two words joined). Only used when the personal
     model also thinks it was the owner's call - alone, a sound-alike is not enough."""
@@ -94,7 +98,7 @@ def sounds_like_jarvis(text: str) -> int | None:
         if i + 1 < len(words):
             options.append((w.group().lower() + words[i + 1].group().lower(), words[i + 1].end()))
         for word, end in options:
-            if len(word) >= 4 and difflib.SequenceMatcher(None, word, "jarvis").ratio() >= 0.6:
+            if len(word) >= 4 and difflib.SequenceMatcher(None, word, name).ratio() >= 0.6:
                 return end
     return None
 # On the owner's live calls (2026-11-21) the keyword spotter caught 0/2 at every setting, even where it already woke on
@@ -108,7 +112,7 @@ WAKE_WHILE_TALKING = 0.85  # while JARVIS speaks, only a very clear wake word co
 MIN_WAKE_FRAMES = 4  # 0.32 s: shorter sounds are not "Jarvis"
 SEG_END_FRAMES = 6  # 0.48 s of quiet ends a speech segment
 SEG_MAX_FRAMES = 100  # 8 s: longer speech is conversation, not "Jarvis, <request>" (Tamil requests run longer than English)
-WAKE_START = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|yo)\W+)?(?:jarvis|jervis|jarvi|jarves|javis)\b\W*", re.I)
+WAKE_START = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|yo)\W+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|jervis|jarvi|jarves|javis|(?<=hey, )spider|(?<=hey )spider)\b\W*", re.I)
 FOLLOW_START = 0.6  # speech probability that starts a follow-up (stricter than VAD_START: no wake word to confirm it)
 PTT_TAIL_FRAMES = 3  # 0.24 s recorded after the talk key is released
 CHIME_FRAMES = 3  # 0.24 s after the wake word: the chime (speak.Speaker.chime, 0.18 s) is not the user's speech
@@ -117,7 +121,7 @@ FAST_TEXT_LANGUAGES = {"en"}
 # The words people say to JARVIS, given to the English model as context. Measured on today's real commands spoken by
 # Windows' Indian-English voices through a simulated laptop mic: 12.3% word errors without it, 2.3% with it; silence
 # still comes out empty (no invented words).
-VOCABULARY = ("JARVIS, what time is it? Open Notepad, Claude, Chrome, Google, YouTube. Create a file, a folder, on my Desktop, "
+VOCABULARY = ("Spidey, JARVIS, what time is it? Open Notepad, Claude, Chrome, Google, YouTube. Create a file, a folder, on my Desktop, "
               "Documents, Downloads. index.html, notes.txt, hi.txt. Search the web. Volume, brightness. Remind me. Delete, rename, move. "
               "Can you talk in Tamil? Weather, timer, alarm. Maths exam, accountancy, business studies project. Browser control. "
               "Fill this form. Set up the browser connector. Show numbers. Click 5. Minimize window. Take a screenshot.")  # "Fill this form" was heard as "Film this phone" (2026-11-22)
@@ -188,7 +192,7 @@ class Endpointer:
         return "speech"
 
 
-WAKE_PREFIX = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|ஹே)[\s,.!]*)?(?:jarvis|ஜார்விஸ்|ஜார்வீஸ்)[\s,.!?:]*", re.I)
+WAKE_PREFIX = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|ஹே)[\s,.!]*)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்|ஜார்வீஸ்)[\s,.!?:]*", re.I)
 # What Whisper tends to "hear" in silence or noise.
 HALLUCINATIONS = {"", "you", "thank you", "thanks", "thank you for watching", "thanks for watching", "bye", "okay", "ok", "so", "uh", "um",
                   "subtitles by the amara.org community", "please subscribe", "like and subscribe", "oh", "நன்றி"}
@@ -201,12 +205,12 @@ def seg_quiet_at_end(frames: list, n: int) -> int:
 
 
 # "Jarvis" as the Tamil model writes it: ஜார்விஸ், ஜாவிஸ், சார்விஸ், ஜர்விஸ், யார்விஸ், ஜார்வீஸ் (or in English letters)
-TA_WAKE = re.compile(r"^[\s,.!?]*(?:(?:hey|hi|ok|okay|ஹே|ஹாய்|ஓகே)[\s,.!]+)?(?:jarvis|[ஜசய]ா?(?:ர்)?வ[ிீ](?:ஸ்|ஷ்|ச்)?)(?![஀-௿])[\s,.!?:]*", re.I)
+TA_WAKE = re.compile(r"^[\s,.!?]*(?:(?:hey|hi|ok|okay|ஹே|ஹாய்|ஓகே)[\s,.!]+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|[ஜசய]ா?(?:ர்)?வ[ிீ](?:ஸ்|ஷ்|ச்)?|ஸ்?பை[டத][ிீ])(?![஀-௿])[\s,.!?:]*", re.I)
 
 
 # Once "Jarvis" is confirmed, the Tamil model's first word is its spelling of it when it starts with ஜ (a loanword
 # letter rarely starting a request) or J.
-TA_WAKE_LOOSE = re.compile(r"^[\s,.!?]*(?:(?:hey|hi|ok|ஹே|ஹாய்|ஓகே)[\s,.!]+)?[ஜJj]\S*[\s,.!?:]*")
+TA_WAKE_LOOSE = re.compile(r"^[\s,.!?]*(?:(?:hey|hi|ok|ஹே|ஹாய்|ஓகே)[\s,.!]+)?(?:[ஜJj]|ஸ்?பை)\S*[\s,.!?:]*")
 
 
 TAMIL_MODEL_URL = "https://huggingface.co/ukta-app/whisper-tamil-ct2/resolve/main/"  # int8 conversion of vasista22/whisper-tamil-small
@@ -473,7 +477,7 @@ class LocalListener:
                 if found[0]:
                     self._add_owner(found[1], audio)
                 self._late = found
-                if not found[0] and len(audio) <= SECOND_CHANCE_MAX * RATE and found[1].get("matched", "exact") == "exact":
+                if not found[0] and len(audio) <= SECOND_CHANCE_MAX * RATE and found[1].get("matched", "exact") == "exact" and found[1].get("name", "jarvis") == self.personal.word():
                     self._learn_from_call(audio)  # only calls Whisper spelled "Jarvis" itself: the model must not teach itself
 
     def _add_owner(self, info: dict, audio) -> None:
@@ -574,6 +578,7 @@ class LocalListener:
         """"Learn my voice": the next `calls` short utterances are the owner saying "Jarvis" (nothing is acted on meanwhile)."""
         if not self.running():
             return False
+        self.personal.start_over("spidey")
         self._enroll = {"needed": calls, "got": 0, "until": time.time() + ENROLL_TIMEOUT}
         self.log("enrolment started", needed=calls)
         return True
@@ -587,7 +592,7 @@ class LocalListener:
             head = list(model.transcribe(audio[: int(HEAD_SECONDS * RATE)], language="en", beam_size=1, vad_filter=True,
                                          condition_on_previous_text=False, without_timestamps=True, initial_prompt=VERIFY_PROMPT)[0])
         text = " ".join(x.text.strip() for x in head).strip()
-        return bool(WAKE_START.match(text)) or (loose and sounds_like_jarvis(text) is not None)
+        return bool(WAKE_START.match(text)) or (loose and sounds_like_jarvis(text, self.personal.word()) is not None)
 
     def _keep_wake_sample(self, audio, note: dict) -> Path | None:
         """Short unanswered utterances in <data>/wake-samples (keep_samples off -> none), the last WAKE_SAMPLES of them."""
@@ -625,7 +630,7 @@ class LocalListener:
         logprob = min((x.avg_logprob for x in segments), default=-9.0)
         m = WAKE_START.match(text)
         matched = "exact"
-        if not m and loose and (end := sounds_like_jarvis(text)) is not None:
+        if not m and loose and (end := sounds_like_jarvis(text, self.personal.word())) is not None:
             # the personal model already thinks this was the owner's "Jarvis": accept how Whisper spells their voice
             m, matched = re.match(r"^.{%d}" % end, text, re.S), "sound-alike"
         if not m:
@@ -643,7 +648,8 @@ class LocalListener:
         else:
             rest = text[m.end():].strip()
         info = {"model": self.english_size or self.fast_size, "detected": "en", "probability": 1.0, "language": "en",
-                "no_speech": round(no_speech, 2), "logprob": round(logprob, 2), "fast_seconds": 0.0, "matched": matched}
+                "no_speech": round(no_speech, 2), "logprob": round(logprob, 2), "fast_seconds": 0.0, "matched": matched,
+                "name": "spidey" if re.match(r"\W*(?:(?:hey|hi|ok|okay|yo)\W+)?sp", text, re.I) else "jarvis"}
         if rest and "ta" in self.languages:
             # "Jarvis, <request>": always ask which language it was. The English model was confidently wrong on the
             # owner's everyday Tamil ("I'll be able to kill him like that", -0.27, was Tamil; 2026-11-20).
@@ -698,7 +704,7 @@ class LocalListener:
     def _end_follow_up(self) -> None:
         self._follow_until = 0.0
         if self.state == "following":
-            self._set("waiting", note="conversation ended - say Jarvis to start again")
+            self._set("waiting", note="conversation ended - say Spideyy to start again")
 
     def reply_language(self, lang: str, info: dict) -> str:
         """The language to say "didn't catch that" in: the conversation's; for a first request the detected one only
@@ -1340,7 +1346,7 @@ class LocalListener:
             prior = self._last_lang if self._trigger == "follow-up" else None
             text, lang, info = self.transcribe(audio, prior=prior) if prior else self.transcribe(audio)
             if text and lang == "ta" and self._trigger in ("keyword", "wake word", "personal") and text == strip_tamil_wake(text):
-                text = TA_WAKE_LOOSE.sub("", text, count=1).strip() if re.match(r"^\W*[ஜJj]", text) else text
+                text = TA_WAKE_LOOSE.sub("", text, count=1).strip() if re.match(r"^\W*(?:[ஜJj]|ஸ்?பை)", text) else text
             if text:
                 self._last_lang = lang
         except Exception as e:  # noqa: BLE001
@@ -1367,13 +1373,13 @@ class LocalListener:
 
 FOLLOW_UP_SECONDS = 5.0  # after a spoken reply, how long the next request is taken without the wake word
 CONVERSATION_ENDS = re.compile(r"^(?:thanks?|thank you|that'?s all|that is all|never ?mind|stop|bye|goodbye|cancel|ok(?:ay)? thanks?)"
-                               r"(?: jarvis)?[.!]*$"
+                               r"(?: (?:jarvis|sp[iy]d(?:e*y+|ie|ee|i)))?[.!]*$"
                                # Tamil: thanks, enough, stop, that's all, leave it, bye, okay thanks
                                r"|^(?:சரி\s*)?(?:ரொம்ப\s*)?(?:நன்றி|தேங்க்ஸ்|போதும்|நிறுத்து\S*|அவ்வளவு\s*தான்|அவ்வளவுதான்|விடு|பரவாயில்லை|பை|டாட்டா|போயிட்டு\s*வா)"
-                               r"(?:\s*(?:ஜார்விஸ்|jarvis))?[.!]*$", re.I)
+                               r"(?:\s*(?:ஜார்விஸ்|ஸ்பைடி|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))))?[.!]*$", re.I)
 # Said when an answer has not started HOLD_ON_AFTER s after a spoken request (it was heard; the model is thinking)
 HOLD_ON_AFTER = 3.0
-REPEAT = re.compile(r"^\W*(?:jarvis\W+)?(?:(?:can you )?(?:say|repeat) (?:that|it)(?: again)?|what did you (?:just )?say|come again|pardon)(?: please)?\W*$", re.I)
+REPEAT = re.compile(r"^\W*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))\W+)?(?:(?:can you )?(?:say|repeat) (?:that|it)(?: again)?|what did you (?:just )?say|come again|pardon)(?: please)?\W*$", re.I)
 HOLD_ON = {"en": "One moment.", "ta": "ஒரு நிமிஷம்."}
 STILL_WORKING = {"en": "I'm still working on that. I'll show the answer on screen.",
                  "ta": "இன்னும் செஞ்சுட்டு இருக்கேன். பதில் ஸ்க்ரீன்ல காட்டுறேன்."}
@@ -1558,9 +1564,9 @@ class VoiceService:
             self.speaker.stop()
         self.listener.start_enrollment(ENROLL_CALLS)
         if lang == "ta":
-            text = f"சரி, உங்க குரலைக் கத்துக்கறேன். ஒவ்வொரு பீப் சத்தத்துக்கும் அப்புறம் \"ஜார்விஸ்\"னு சொல்லுங்க - {ENROLL_CALLS} தடவை."
+            text = f"சரி, உங்க குரலைக் கத்துக்கறேன். ஒவ்வொரு பீப் சத்தத்துக்கும் அப்புறம் \"ஸ்பைடி\"னு சொல்லுங்க - {ENROLL_CALLS} தடவை."
         else:
-            text = f"Okay, let's learn your voice. Say \"Jarvis\" the way you normally call me, {ENROLL_CALLS} times - once after each beep."
+            text = f"Okay, let's learn your voice. Say \"Spideyy\" the way you normally call me, {ENROLL_CALLS} times - once after each beep."
         if self.speaker and not self.speaker.say(text):  # said here, typed or spoken; the first beep follows (_speaking)
             self._speaking(False)
         return text
@@ -1584,8 +1590,8 @@ class VoiceService:
         if data.get("error"):
             self.speaker.say("மன்னிச்சுக்கோங்க, கத்துக்க முடியல." if ta else f"Sorry, I couldn't learn your voice: {data['error']}")
         else:
-            self.speaker.say("முடிஞ்சுது! இனிமே உங்க \"ஜார்விஸ்\" உடனே கேட்கும்." if ta else
-                             "Done. I've learned your voice - say Jarvis any time.")
+            self.speaker.say("முடிஞ்சுது! இனிமே உங்க \"ஸ்பைடி\" உடனே கேட்கும்." if ta else
+                             "Done. I've learned your voice - say Spideyy any time.")
 
     # called on the listener / speaker threads
     def _event(self, type_: str, data: dict) -> None:

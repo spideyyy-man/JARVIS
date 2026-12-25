@@ -34,25 +34,25 @@ from .voice import build_voice
 from .workspace import WorkspaceWatcher
 from .perception import PerceptionEngine, PerceptionSampler
 
-AFFIRM_ALL = re.compile(r"^\s*(hey\s+)?(jarvis[,\s]+)?(approve all|yes to all|approve (them|these|everything)( all)?|approve for (this|the) (whole )?task|always allow( this)?( for (this|the) task)?)[\s.!]*$", re.I)
+AFFIRM_ALL = re.compile(r"^\s*(hey\s+)?((?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(approve all|yes to all|approve (them|these|everything)( all)?|approve for (this|the) (whole )?task|always allow( this)?( for (this|the) task)?)[\s.!]*$", re.I)
 MAX_CONTINUATIONS = 20
-AFFIRM = re.compile(r"^\s*(hey\s+)?((jarvis|ஜார்விஸ்)[,\s]+)?(yes|yep|approve[d]?|go ahead|do it|confirm(ed)?|proceed|yes,? (do it|please|go ahead)"
+AFFIRM = re.compile(r"^\s*(hey\s+)?(((?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்)[,\s]+)?(yes|yep|approve[d]?|go ahead|do it|confirm(ed)?|proceed|yes,? (do it|please|go ahead)"
                     r"|சரி|ஆமா|ஆமாம்|சரி,?\s*(செய்|பண்ணு)\S*|செய்|பண்ணு|அனுமதிக்கிறேன்)[\s.!]*$", re.I)  # Tamil: OK / yes / do it
-DENY = re.compile(r"^\s*(hey\s+)?((jarvis|ஜார்விஸ்)[,\s]+)?(no|nope|deny|denied|cancel( it| that)?|don'?t|stop|abort"
+DENY = re.compile(r"^\s*(hey\s+)?(((?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்)[,\s]+)?(no|nope|deny|denied|cancel( it| that)?|don'?t|stop|abort"
                   r"|வேண்டாம்|வேணாம்|இல்லை|இல்ல|ரத்து\s*(செய்|பண்ணு)?\S*)[\s.!]*$", re.I)  # Tamil: don't / no / cancel (written and spoken)
 # "stop" and nothing else: halts what JARVIS is doing
-STOP = re.compile(r"^\W*(?:(?:hey\s+)?(?:jarvis|ஜார்விஸ்)\W+)?(?:stop(?:\s+(?:it|that|now|everything))?|cancel|abort|நிறுத்து\S*)(?:\W+(?:jarvis|ஜார்விஸ்))?\W*$", re.I)
+STOP = re.compile(r"^\W*(?:(?:hey\s+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்)\W+)?(?:stop(?:\s+(?:it|that|now|everything))?|cancel|abort|நிறுத்து\S*)(?:\W+(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்))?\W*$", re.I)
 # "learn my voice" / "train my voice" / "teach you my voice" / என் குரலைக் கத்துக்கோ: record the owner's "Jarvis" for their wake model
 # "set up the browser connector" / "connect my browser" / "install the extension": open what the owner needs to install it
-SETUP_CONNECTOR = re.compile(r"\b(?:set\s*up|install|connect|add|enable|pair)\s+(?:the\s+|my\s+|your\s+)?(?:jarvis\s+)?"
+SETUP_CONNECTOR = re.compile(r"\b(?:set\s*up|install|connect|add|enable|pair)\s+(?:the\s+|my\s+|your\s+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))\s+)?"
                              r"(?:browser(?:\s+(?:connector|extension))?|connector|extension)\b"
                              r"|(?:பிரவுசர|ப்ரவுசர|browser)\S*\s*.{0,12}?(?:கனெக்ட்|இணை|connect)", re.I)
 # "Now do you have my browser settings access?" - the model said no while Chrome was connected (2026-11-22), so questions
 # about reaching the browser are answered from the connector's real state
-BROWSER_ACCESS = re.compile(r"^(?:\W*(?:now|so|ok(?:ay)?|hey|jarvis|and|then)\b)*\W*(?:do|does|did|have|has|can|could|are|is|will)\b"
+BROWSER_ACCESS = re.compile(r"^(?:\W*(?:now|so|ok(?:ay)?|hey|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|and|then)\b)*\W*(?:do|does|did|have|has|can|could|are|is|will)\b"
                             r"(?=.*\b(?:browser|chrome|edge|tabs?|connector|extension)\b)"
                             r"(?=.*\b(?:access|connected|connection|control|linked|paired|reach)\b)", re.I)
-LEARN_VOICE = re.compile(r"\b(?:learn|train|teach\s+(?:you|jarvis))\s+(?:on\s+)?my\s+voice\b|\brecogni[sz]e\s+my\s+voice\b|\bvoice\s+(?:training|enrol+ment)\b"
+LEARN_VOICE = re.compile(r"\b(?:learn|train|teach\s+(?:you|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))))\s+(?:on\s+)?my\s+voice\b|\brecogni[sz]e\s+my\s+voice\b|\bvoice\s+(?:training|enrol+ment)\b"
                          r"|(?:என்|என்னோட|என்னுடைய)\s*குரல\S*\s*(?:கத்து|கற்று|பழகு|தெரிஞ்சு)", re.I)
 HISTORY_CHAR_BUDGET = 16_000
 LOCAL_HISTORY_CHAR_BUDGET = 5_000  # local models usually run with a small context window
@@ -178,9 +178,9 @@ class Jarvis:
             note = self.db.notify("warning", f"Language model '{data['provider']}' failed", f"{data['error']}" + (f" Falling back to '{data['next']}'." if data.get("next") else ""))
             self.bus.emit("notification", notification=note)
 
-    CAPABILITIES = {"screen_access": "Read and observe the screen (while enabled, JARVIS samples for changes every 5 seconds, briefly faster after changes; the background sampler does not retain screenshots or run OCR)",
+    CAPABILITIES = {"screen_access": "Read and observe the screen (while enabled, Spideyy samples for changes every 5 seconds, briefly faster after changes; the background sampler does not retain screenshots or run OCR)",
                     "desktop_control": "Move the mouse and type (each action still asks for approval)",
-                    "browser_control": "Drive JARVIS's own browser window (clicks and form input still ask for approval)"}
+                    "browser_control": "Drive Spideyy's own browser window (clicks and form input still ask for approval)"}
 
     def capabilities(self) -> dict:
         """High-impact abilities, all off by default. Only the user (Settings / API) can change them - no tool can."""
@@ -209,7 +209,7 @@ class Jarvis:
 
     def _own_agents(self) -> list[dict]:
         """JARVIS's own agents while a task runs, shown next to the other AIs (one row: "JARVIS")."""
-        return [{"name": "JARVIS", "kind": f"JARVIS {a.get('agent', 'agent')}"} for a in list(self.agents.active.values())]
+        return [{"name": "Spideyy", "kind": f"Spideyy {a.get('agent', 'agent')}"} for a in list(self.agents.active.values())]
 
     async def _timers_loop(self) -> None:
         """Timers and alarms (tools/everyday.py) ring on time: checked twice a second (the reminder loop's 15 s
@@ -519,7 +519,7 @@ class Jarvis:
             return ""
         return re.sub(r"https?://", "", preview).rstrip(".")  # a bare address is spoken; "http://..." becomes "link"
 
-    _NAME_QUESTION = re.compile(r"^\s*(?:(?:hey\s+)?jarvis[, ]+)?(?:what(?:'s| is)\s+my\s+name|do you know my name|do you remember my name)\s*[?.!]*$", re.I)
+    _NAME_QUESTION = re.compile(r"^\s*(?:(?:hey\s+)?(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[, ]+)?(?:what(?:'s| is)\s+my\s+name|do you know my name|do you remember my name)\s*[?.!]*$", re.I)
     _NAME_FACT = re.compile(r"\bmy name is\s+([A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){0,3})", re.I)
 
     def _known_name_answer(self) -> str:
@@ -572,7 +572,7 @@ class Jarvis:
         started = self._popup_fills.pop(str(approval), None)
         ap = self.db.one("SELECT tool, status FROM approvals WHERE id=?", (str(approval),))
         if started is None or time.time() - started > self.POPUP_FILL_SECONDS or not ap or ap["tool"] != "tab_fill":
-            raise SecurityError("that fill wasn't started from this button - approve it in JARVIS")
+            raise SecurityError("that fill wasn't started from this button - approve it in Spideyy")
         ap = await self.executor.decide(str(approval), bool(approve), by="user")
         if not approve:
             return {"text": "OK, I left the form as it is.", "filled": 0}
@@ -614,7 +614,7 @@ class Jarvis:
                  "path and choose Select folder." if info.get("copied", True) else
                  "the extension folder is highlighted there. In {n}: turn on Developer mode, click Load unpacked and choose that "
                  f"folder ({info['folder']}).").format(n=name)
-        return (f"I've opened {name}'s extensions page and the JARVIS folder, and {where} "
+        return (f"I've opened {name}'s extensions page and the Spideyy folder, and {where} "
                 "Then approve the request on my icon - after that, say \"fill this form\" on any form.")
 
     def auto_memory(self, text: str, conversation_id: str = "") -> list[str]:
@@ -625,7 +625,7 @@ class Jarvis:
         saved, ids = [], []
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
             s = sentence.strip()
-            if not (12 <= len(s) <= 220) or s.endswith("?") or re.match(r"^(hey\s+)?(jarvis[,\s]+)?(remember|remind|find|open|search|show|what|how|why|can|could|please|create|make|delete|run)\b", s, re.I):
+            if not (12 <= len(s) <= 220) or s.endswith("?") or re.match(r"^(hey\s+)?((?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(remember|remind|find|open|search|show|what|how|why|can|could|please|create|make|delete|run)\b", s, re.I):
                 continue
             if not any(p.search(s) for p in self._FACT_PATTERNS) or re.search(r"\bmy (computer|screen|clipboard|downloads?|documents?|desktop|project|repo|code|files?|folder|inbox|email|calendar)\b", s, re.I):
                 continue

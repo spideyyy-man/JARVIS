@@ -41,7 +41,7 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
       <div className="row wrap" style={{gap:6}}><span className="approval-title">New capability · {current.name}</span><span className="badge mono amber">{current.risk.toUpperCase()} RISK</span></div>
       <div className="approval-sub dim">{current.package}@{current.version} · {ago(current.created)}</div>
     </div></header>
-    <div className="note note-warning" role="note">Only official PyPI wheels with an exact SHA-256 match are accepted. The wheel is unpacked into JARVIS-managed storage, not globally installed or launched.</div>
+    <div className="note note-warning" role="note">Only official PyPI wheels with an exact SHA-256 match are accepted. The wheel is unpacked into Spideyy-managed storage, not globally installed or launched.</div>
     <div className="label">Why it is needed</div><p>{current.reason}</p>
     <div className="label">Source</div><pre className="code approval-preview">{current.source}</pre>
     <div className="label">Approved wheel SHA-256</div><pre className="code">{current.integrity_sha256}</pre>
@@ -56,7 +56,7 @@ export function CapabilityApprovalCard({ request, onDecided }: { request: Capabi
     {approved && <footer className="approval-actions">
       <button type="button" className="btn approve" disabled={installing} onClick={install}><Check size={15}/>{installing ? "Installing…" : "Install verified wheel"}</button>
     </footer>}
-    {installed && <div className="note note-success">Installed into JARVIS-managed storage. Not globally installed or launched.<pre className="code">{current.install_path}</pre></div>}
+    {installed && <div className="note note-success">Installed into Spideyy-managed storage. Not globally installed or launched.<pre className="code">{current.install_path}</pre></div>}
     {!pending && !approved && !installed && <div className="approval-sub dim">Plan status: {current.status.replace(/_/g, " ")}</div>}
   </article>;
 }

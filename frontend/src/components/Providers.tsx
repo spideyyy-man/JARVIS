@@ -52,7 +52,7 @@ export function Providers({ onChange }: { onChange: () => void }) {
         <div className="col" style={{ gap: 8 }}>
           <p className="soft">
             {active ? `The model on this computer answers first. When it can't, ${active.label} (${active.model}) and your other saved keys take over.` : "Using the model on this computer only."} Whenever a
-            hosted provider answers, what you say and what JARVIS reads for you (files, pages, screen text, memories) is sent to that company.
+            hosted provider answers, what you say and what Spideyy reads for you (files, pages, screen text, memories) is sent to that company.
           </p>
           <label className="field"><span>Provider</span>
             <select className="select" value={picked} onChange={(e) => pick(e.target.value)} data-testid="provider-pick">

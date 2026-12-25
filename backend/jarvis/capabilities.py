@@ -95,7 +95,7 @@ class CapabilityManager:
         # The current in-process registry is authoritative for capabilities already loaded.
         for tool in self.app.tools.all():
             self._upsert({
-                "name": tool.name, "kind": "jarvis_tool", "source": "JARVIS built-in registry",
+                "name": tool.name, "kind": "jarvis_tool", "source": "Spideyy built-in registry",
                 "command": "", "args": [], "env": {}, "status": "available",
                 "metadata": {"description": tool.description, "permission_level": tool.level.value,
                              "trust_eligible": bool(tool.trust_eligible)},
@@ -303,7 +303,7 @@ class CapabilityManager:
                                   decision="installed", args={"request_id": request_id,
                                   "package": row["package"], "version": row["version"],
                                   "sha256": digest}, outcome="installed",
-                                  detail="Wheel unpacked into JARVIS-owned storage; not globally installed or launched.")
+                                  detail="Wheel unpacked into Spideyy-owned storage; not globally installed or launched.")
             return self.app.db.one("SELECT * FROM capability_requests WHERE id=?", (request_id,))
         except Exception as exc:
             if published:

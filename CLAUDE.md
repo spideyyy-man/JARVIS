@@ -672,6 +672,14 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   ("needs you"), Sitka for headings and JARVIS's replies. Today greets by name and shows what was done and what JARVIS
   knows; memory proposals are confirmed on Memory. The workspace pages, three.js and the browser e2e scripts are deleted
   (git history has them); past conversations have no screen now. Checked in screenshots of a throw-away instance only.
+- **Spideyy** (2026-12-25, 0.1.16; supersedes the kolam and the green look; the owner's name and design for the assistant): the icon
+  and the window's mark are a small 3D spider-hero, modelled and animated by `art/spideyy.py` (Blender), packed by `art/pack.py` into
+  `backend/jarvis/assets/spideyy/<clip>.webp` (served at `/spideyy`) and only played on the laptop. Clips: idle, hover, listen, think
+  (upside down on a thread), work (webs), talk, alert (needs a yes), oops. Frame counts are repeated in `Orb.tsx` `CLIPS`: change both.
+  Theme: red and white, always light. What the user sees says Spideyy; the package, env vars, .bat names and repo stay JARVIS.
+  "Spidey" and "Jarvis" both wake him. "Learn my voice" now records "Spidey" and files the "Jarvis" recordings under
+  `positives-jarvis-*`. Measured on 4-5 synthetic voices only: Spidey 11/12, Jarvis 4/5, and "Spider in the kitchen" wrongly wakes
+  him for 3 of 4. Not checked: the owner's voice, how he looks on the owner's desktop.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

@@ -157,7 +157,7 @@ class BrowserSession:
         if u.scheme not in ("http", "https") or not u.hostname:
             raise SecurityError("Only http(s) pages can be opened")
         if u.hostname in ("127.0.0.1", "localhost", "::1", self.app.settings.host) and (u.port or (443 if u.scheme == "https" else 80)) == self.app.settings.port:
-            raise SecurityError("JARVIS will not open its own control interface in the automated browser")
+            raise SecurityError("Spideyy will not open its own control interface in the automated browser")
         return u.geturl()
 
 
@@ -236,13 +236,13 @@ def register(reg: ToolRegistry, app: "Jarvis") -> None:
         return {"closed": True}
 
     where = lambda a: f"element #{a['index']}" if a.get("index") is not None else f"\"{a.get('target') or a.get('field')}\""  # noqa: E731
-    reg.register(Tool("browser_open", "Open a page in JARVIS's browser. Set new_tab=true to open a separate tab; returns its tab_id.", {"url": S, "new_tab": B}, browser_open, required=["url"], timeout=60))
+    reg.register(Tool("browser_open", "Open a page in Spideyy's browser. Set new_tab=true to open a separate tab; returns its tab_id.", {"url": S, "new_tab": B}, browser_open, required=["url"], timeout=60))
     reg.register(Tool("browser_read", "Read the active browser tab, or specify tab_id to read another tab.", {"tab_id": S}, browser_read, timeout=30))
-    reg.register(Tool("browser_tabs", "List open JARVIS browser tabs and identify the active tab.", {}, browser_tabs, timeout=20))
-    reg.register(Tool("browser_switch_tab", "Switch JARVIS browser control to a specific tab_id.", {"tab_id": S}, browser_switch_tab, required=["tab_id"], timeout=20))
-    reg.register(Tool("browser_close", "Close a specific browser tab by tab_id, or close the entire JARVIS browser when omitted.", {"tab_id": S}, browser_close,
+    reg.register(Tool("browser_tabs", "List open Spideyy browser tabs and identify the active tab.", {}, browser_tabs, timeout=20))
+    reg.register(Tool("browser_switch_tab", "Switch Spideyy browser control to a specific tab_id.", {"tab_id": S}, browser_switch_tab, required=["tab_id"], timeout=20))
+    reg.register(Tool("browser_close", "Close a specific browser tab by tab_id, or close the entire Spideyy browser when omitted.", {"tab_id": S}, browser_close,
                       level=Level.CONFIRM, timeout=20,
-                      preview=gate(lambda a: f"Close browser tab {a['tab_id']}" if a.get("tab_id") else "Close the entire JARVIS browser session")))
+                      preview=gate(lambda a: f"Close browser tab {a['tab_id']}" if a.get("tab_id") else "Close the entire Spideyy browser session")))
     reg.register(Tool("browser_click", "Click an element on the active browser tab, or a specified tab_id; uses its latest browser_read index.", {"target": S, "index": I, "tab_id": S}, browser_click,
                       level=Level.CONFIRM, timeout=60, preview=gate(lambda a: f"In the browser, click {where(a)}")))
     reg.register(Tool("browser_fill", "Fill a field on the active browser tab or a specified tab_id; submit=true presses Enter.", {"text": S, "field": S, "index": I, "submit": B, "tab_id": S}, browser_fill, required=["text"], level=Level.CONFIRM, timeout=60,

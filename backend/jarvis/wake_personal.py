@@ -211,6 +211,24 @@ class PersonalWake:
         x = (features.reshape(-1) - self.mean) / self.std
         return float(1 / (1 + np.exp(-np.clip(x @ self.w + self.b, -30, 30))))
 
+    def word(self) -> str:
+        """The name the recordings say: "jarvis" until the owner teaches the new one."""
+        try:
+            return (self.folder / "word.txt").read_text(encoding="utf-8").strip() or "jarvis"
+        except OSError:
+            return "jarvis"
+
+    def start_over(self, word: str) -> None:
+        """Enrolment for another name: its recordings must not mix with the old ones, which are kept beside them. The old
+        model stays in use until the new one is trained."""
+        old = self.word()
+        if old == word:
+            return
+        if self.positives_dir.is_dir():
+            self.positives_dir.rename(self.folder / f"positives-{old}-{time.strftime('%Y%m%d-%H%M%S')}")
+        self.positives_dir.mkdir(parents=True, exist_ok=True)
+        (self.folder / "word.txt").write_text(word, encoding="utf-8")
+
     def add_positive(self, audio: np.ndarray, kind: str) -> Path:
         path = self.positives_dir / f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}.wav"
         save_wav(path, audio)
@@ -233,7 +251,7 @@ class PersonalWake:
         positive_paths = self.positives()
         clips = [load_wav(p) for p in positive_paths]
         if len(clips) < MIN_POSITIVES:
-            raise ValueError(f"need at least {MIN_POSITIVES} recordings of 'Jarvis', have {len(clips)}")
+            raise ValueError(f"need at least {MIN_POSITIVES} recordings of 'Spideyy', have {len(clips)}")
         t0 = time.time()
         rng = np.random.default_rng(seed)
         feat = Featurizer()

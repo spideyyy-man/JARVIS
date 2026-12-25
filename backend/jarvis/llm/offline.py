@@ -55,7 +55,7 @@ def find_path(text: str, env: Env, allow_project: bool = True) -> str | None:
 
 
 def _clean(text: str, *drop: str) -> str:
-    text = re.sub(r"^\s*(hey\s+)?jarvis[,:\s]+", "", text, flags=re.I)
+    text = re.sub(r"^\s*(hey\s+)?(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,:\s]+", "", text, flags=re.I)
     for d in drop:
         text = re.sub(d, " ", text, flags=re.I)
     return re.sub(r"\s+", " ", text).strip(" ?.!,")
@@ -163,7 +163,7 @@ def strip_context(text: str) -> str:
 # Tamil script (வால்யூம், குரோம்) and sometimes English words in Latin script. Matching uses word stems so inflected
 # forms match too (சத்தம் / சத்தத்தை, குரோம் / குரோமை). Replies to Tamil requests are in Tamil.
 _TAMIL = re.compile(r"[஀-௿]")
-_TA_WAKE = re.compile(r"^\s*(?:(?:hey|ok|ஹே|ஓகே)\s+)?(?:jarvis|ஜார்விஸ்|ஜார்வீஸ்)[\s,.!:]*", re.I)
+_TA_WAKE = re.compile(r"^\s*(?:(?:hey|ok|ஹே|ஓகே)\s+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))|ஜார்விஸ்|ஜார்வீஸ்)[\s,.!:]*", re.I)
 
 
 TAMIL_STYLE = "spoken"  # set from settings.tamil_style when JARVIS starts
@@ -361,7 +361,7 @@ TA_RULES: list[Rule] = [
     TR("monitoring", r"(?:கம்ப்யூட்டர|கணினி|லேப்டாப|சிஸ்டம|பிசி)\S*\s*.{0,25}?(?:எப்படி|நிலை|வேகம|ஸ்லோ|மெதுவா|மெதுவாக)|சிபியு|ரேம்|மெமரி|\bcpu\b|\bram\b", lambda t, m, e: ("system_stats", {})),
     TR("research", r"^(.+?)\s*(?:பற்றி|பத்தி)?\s*(?:இணையத்தில்|இணையத்துல|நெட்ல|கூகுள்ல|ஆன்லைன்ல)?\s*(?:தேடு|தேடுங்க|தேடவும்|தேடிப்\s*பார்|சர்ச்\s*பண்ணு|கூகுள்\s*பண்ணு)\S*\s*[.!]?$",
        lambda t, m, e: ("web_search", {"query": _TA_WAKE.sub("", m.group(1)).strip()}), whole=True),
-    TR("computer", r"^(?:\s*(?:ஜார்விஸ்|jarvis)[\s,]*)?(.+?)\s*(?:திற(?:ந்து\s*விடு|ங்க|க்கவும்|)|ஓ(?:ப்)?பன்\s*(?:பண்ணு|செய்)\S*|open\s*(?:பண்ணு|செய்)\S*|ஸ்டார்ட்\s*பண்ணு\S*)\s*[.!]?$", _ta_open, whole=True),
+    TR("computer", r"^(?:\s*(?:ஜார்விஸ்|ஸ்பைடி|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i)))[\s,]*)?(.+?)\s*(?:திற(?:ந்து\s*விடு|ங்க|க்கவும்|)|ஓ(?:ப்)?பன்\s*(?:பண்ணு|செய்)\S*|open\s*(?:பண்ணு|செய்)\S*|ஸ்டார்ட்\s*பண்ணு\S*)\s*[.!]?$", _ta_open, whole=True),
 ]
 
 
@@ -411,22 +411,22 @@ FAST_TALK: list[tuple[re.Pattern, Callable[[], str]]] = [(re.compile(p, re.I), f
     (r"^(?:what(?:'s| is) the time|what time is it|tell me the time|time please)(?: now| right now)?" + _END, _en_time),
     (r"^(?:what(?:'s| is) (?:the |today'?s )?date(?: today)?|what day is (?:it|today)|which day is (?:it|today)|what(?:'s| is) today)" + _END,
      lambda: time.strftime("Today is %A, %d %B %Y.").replace(" 0", " ")),
-    (r"^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: there| jarvis)?" + _END, lambda: "Hello! What can I do for you?"),
-    (r"^(?:thanks|thank you)(?: so much| very much| a lot)?(?: jarvis)?" + _END, lambda: "You're welcome."),
-    (r"^(?:who are you|what(?:'s| is) your name|what are you)" + _END, lambda: "I'm JARVIS, your personal assistant on this computer."),
+    (r"^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: there| (?:jarvis|sp[iy]d(?:e*y+|ie|ee|i)))?" + _END, lambda: "Hello! What can I do for you?"),
+    (r"^(?:thanks|thank you)(?: so much| very much| a lot)?(?: (?:jarvis|sp[iy]d(?:e*y+|ie|ee|i)))?" + _END, lambda: "You're welcome."),
+    (r"^(?:who are you|what(?:'s| is) your name|what are you)" + _END, lambda: "I'm Spideyy, your personal assistant on this computer."),
     # small talk said to a voice assistant all the time - not worth 30 s of a local model (2026-11-20)
     (r"^(?:what are you doing(?: now| right now)?|what(?:'s| is) up|are you (?:there|listening|awake)|can you hear me|you there)" + _END,
      lambda: "I'm here and listening. What can I do for you?"),
-    (r"^(?:how are you(?: doing| today)?|how(?:'s| is) it going)(?: jarvis)?" + _END, lambda: "I'm doing well, thanks. What can I do for you?"),
+    (r"^(?:how are you(?: doing| today)?|how(?:'s| is) it going)(?: (?:jarvis|sp[iy]d(?:e*y+|ie|ee|i)))?" + _END, lambda: "I'm doing well, thanks. What can I do for you?"),
     (r"^(?:(?:can you )?say something|talk to me|testing(?: testing)?(?: 1 2 3| one two three)?|test)" + _END,
      lambda: "I'm here. Ask me anything, or tell me what to do."),
     (r"^(?:never ?mind|forget it|cancel that|that'?s all|nothing)" + _END, lambda: "Okay."),
     (r"^(?:இப்போ\S*\s*)?(?:(?:நேரம்|மணி|டைம்)\s*(?:இப்போ\S*\s*)?(?:என்ன|எவ்வளவு|ஆச்சு|ஆகுது|ஆகிறது|சொல்லு)\S*(?:\s+(?:ஆச்சு|ஆகுது|ஆகிறது|சொல்லு|சொல்லுங்க))?|என்ன\s*(?:நேரம்|டைம்)\S*)" + _END, _ta_time),
     (r"^(?:இன்று|இன்னைக்கு|இன்றைக்கு)?\s*(?:என்ன\s*(?:நாள்|கிழமை|தேதி)|(?:தேதி|கிழமை)\s*(?:என்ன|எது|சொல்லு))\S*" + _END, _ta_date),
-    (r"^(?:ஹாய்|ஹலோ|வணக்கம்)(?:\s*(?:ஜார்விஸ்|jarvis))?" + _END, lambda: "வணக்கம்! நான் என்ன செய்ய வேண்டும்?"),
-    (r"^(?:ரொம்ப\s*)?(?:நன்றி|தேங்க்ஸ்|தேங்க்யூ|தேங்க் யூ)(?:\s*(?:ஜார்விஸ்|jarvis))?" + _END, lambda: "மகிழ்ச்சி! வேறு ஏதாவது வேண்டுமா?"),
+    (r"^(?:ஹாய்|ஹலோ|வணக்கம்)(?:\s*(?:ஜார்விஸ்|ஸ்பைடி|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))))?" + _END, lambda: "வணக்கம்! நான் என்ன செய்ய வேண்டும்?"),
+    (r"^(?:ரொம்ப\s*)?(?:நன்றி|தேங்க்ஸ்|தேங்க்யூ|தேங்க் யூ)(?:\s*(?:ஜார்விஸ்|ஸ்பைடி|(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))))?" + _END, lambda: "மகிழ்ச்சி! வேறு ஏதாவது வேண்டுமா?"),
     (r"^(?:நீ|நீங்க|நீங்கள்)\s*(?:யார்|யாரு)\S*" + _END + r"|^(?:உன்|உங்க|உங்கள்)\s*(?:பெயர்|பேர்)\s*(?:என்ன)?" + _END,
-     lambda: "நான் JARVIS, இந்தக் கணினியில் உங்கள் தனிப்பட்ட உதவியாளர்."),
+     lambda: "நான் Spideyy, இந்தக் கணினியில் உங்கள் தனிப்பட்ட உதவியாளர்."),
 ]]
 
 
@@ -554,14 +554,14 @@ EVERYDAY_RULES = [
     # the owner's own browser tab (Connector extension): read the form, then a fill proposal they approve
     R("orchestrator", r"\b(?:fill|complete|finish|do|answer)\s+(?:in\s+|out\s+|up\s+)?(?:all\s+)?(?:of\s+)?(?:this|the|that|my|these|those|current)?\s*"
                       r"(?:form|application|registration|sign ?up|details|fields|questions|test|quiz|survey)s?\b"
-                      r"|^\s*(?:jarvis[,\s]+)?(?:please\s+)?fill\s+(?:it|this|this page|the page|everything)(?:\s+(?:in|out|up))?\b.*$"
-                      r"|^\s*(?:jarvis[,\s]+)?(?:please\s+)?fill\s+(?:up|in|out)\s+(?:this|the)\s+(?:page|form)\b.*$|\bauto-?fill\b"
+                      r"|^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?fill\s+(?:it|this|this page|the page|everything)(?:\s+(?:in|out|up))?\b.*$"
+                      r"|^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?fill\s+(?:up|in|out)\s+(?:this|the)\s+(?:page|form)\b.*$|\bauto-?fill\b"
                       r"|\bfill\s+(?:up\s+|in\s+)?(?:my\s+)?details\b"
-                      r"|^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:film|feel|phil|fil)\s+(?:this|the|that)\s+(?:form|forum|phone|foam|farm|from)\s*[.!?]*$",
+                      r"|^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:film|feel|phil|fil)\s+(?:this|the|that)\s+(?:form|forum|phone|foam|farm|from)\s*[.!?]*$",
       lambda t, m, e: ("tab_form", {})),
     R("computer", r"\b(?:can|do)\s+you\s+see\s+(?:my|the|what'?s on my)\s+(?:current\s+)?(?:screen|window|page)\b|\blook at my screen\b",
       lambda t, m, e: ("screen_read", {})),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:remember\s+(?:that\s+)?)?my\s+(?P<k>full name|first name|last name|surname|name|email(?: address| id)?|e-mail|"
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:remember\s+(?:that\s+)?)?my\s+(?P<k>full name|first name|last name|surname|name|email(?: address| id)?|e-mail|"
                       r"phone(?: number)?|mobile(?: number)?|whatsapp(?: number)?|date of birth|dob|birthday|gender|address|pin ?code|zip(?: code)?|"
                       r"district|state|country|nationality|school|college|university|course|degree|branch|department|class|roll number|"
                       r"register number|registration number|father'?s name|mother'?s name|occupation|company|linkedin|github|website|age)\s+is\s+(?P<v>.+?)\s*[.!]?$",
@@ -571,7 +571,7 @@ EVERYDAY_RULES = [
       lambda t, m, e: ("my_details", {})),
     R("orchestrator", r"\b(?:weather|forecast|temperature outside|how (?:hot|cold) is it(?: outside)?|(?:is it|will it)(?: going to)? (?:rain|snow)|need an umbrella)\b", _weather),
     # "find out ...", "check the internet for ..." want an answer, not a list of links (before the file search's "find")
-    R("orchestrator", r"^\s*(?:(?:hey\s+)?jarvis[,\s]+)?(?:(?:can|could) you\s+)?(?:please\s+)?"
+    R("orchestrator", r"^\s*(?:(?:hey\s+)?(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:(?:can|could) you\s+)?(?:please\s+)?"
                       r"(?:find out|(?:check|look on) (?:the )?(?:internet|web|online)(?: and (?:find|tell me|see))?(?: for| about)?|"
                       r"find (?:me )?(?:some )?(?:information|info|details) (?:on|about))\s+(?P<q>.{4,}?)\s*[.?!]?$",
       lambda t, m, e: ("research", {"question": m.group("q")}), whole=True),
@@ -585,7 +585,7 @@ EVERYDAY_RULES = [
     R("orchestrator", r"^\s*(?:what(?:'s| is)\s+|convert\s+|how much is\s+)?(?P<v>-?\d+(?:\.\d+)?)\s*(?P<f>[a-z°/][a-z°/ ]*?)\s+(?:to|in|into)\s+(?P<to>[a-z°/][a-z°/ ]*?)\s*\??$", _convert),
     R("orchestrator", r"^\s*how many\s+(?P<to>[a-z°/][a-z°/ ]*?)\s+(?:are\s+)?(?:in|is)\s+(?P<v>-?\d+(?:\.\d+)?)\s*(?P<f>[a-z°/][a-z°/ ]*?)\s*\??$", _convert),
     R("orchestrator", r"\d", _math),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?play\s+(?!(?:the |some |my |a )?(?:music|songs?|video|playback|media|next|previous)\b)(?P<q>.+?)(?:\s+on\s+(?P<svc>youtube music|youtube|spotify))?\s*[.!]?$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?play\s+(?!(?:the |some |my |a )?(?:music|songs?|video|playback|media|next|previous)\b)(?P<q>.+?)(?:\s+on\s+(?P<svc>youtube music|youtube|spotify))?\s*[.!]?$",
       lambda t, m, e: ("play_music", {"query": m.group("q"), "service": "youtube music" if (m.group("svc") or "") == "youtube music" else "youtube"})),
 ]
 
@@ -593,20 +593,20 @@ EVERYDAY_RULES = [
 RULES: list[Rule] = [
     *TA_RULES,  # Tamil first: they only fire on Tamil script, so they never take an English request
     *EVERYDAY_RULES,
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:schedule|add|book|put|create|set up)\b.*\b(meeting|event|appointment|call|lunch|dinner|interview|session|class|calendar)\b", _calendar_add, whole=True),
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:schedule|add|book|put|create|set up)\b.*\b(meeting|event|appointment|call|lunch|dinner|interview|session|class|calendar)\b", _calendar_add, whole=True),
     R("orchestrator", r"\b(my|the) (calendar|agenda|schedule)\b|\b(any|what|which|do i have)\b.*\b(meetings?|appointments?|events?)\b|\bwhat (do i have|is planned|am i doing) (today|tomorrow|this week)\b", _calendar_view),
     # WhatsApp: only when the request says WhatsApp ("message Ravi ..." alone may mean email or SMS - the model decides)
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?send\s+(?:a\s+)?(?:whats\s?app|wa)(?:\s+message|\s+msg|\s+text)?\s+to\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b|\bwith\b)\s*(.+)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?send\s+(?:a\s+)?(?:whats\s?app|wa)(?:\s+message|\s+msg|\s+text)?\s+to\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b|\bwith\b)\s*(.+)$",
       lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?send\s+(.+?)\s+an?\s+(?:whats\s?app|wa)(?:\s+message|\s+msg)?\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?send\s+(.+?)\s+an?\s+(?:whats\s?app|wa)(?:\s+message|\s+msg)?\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
       lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:whats\s?app|message|text|msg|tell)\s+(.+?)\s+(?:on|in|via|over)\s+whats\s?app\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)?\s*(.+)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:whats\s?app|message|text|msg|tell)\s+(.+?)\s+(?:on|in|via|over)\s+whats\s?app\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)?\s*(.+)$",
       lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?whats\s?app\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?whats\s?app\s+(.+?)\s*(?:,|:|\bsaying\b|\bthat\b|\bto say\b)\s*(.+)$",
       lambda t, m, e: ("whatsapp_send", {"contact": m.group(1).strip(" ,"), "message": m.group(2).strip()}), whole=True),
     R("orchestrator", r"\b(?:find|search|look up|do i have)\b.{0,20}\b(?:whats\s?app)\s+contacts?\s+(?:for|named|called)?\s*(.+?)\s*[?.!]?$",
       lambda t, m, e: ("whatsapp_contacts", {"name": m.group(1)})),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:send\s+(?:an?\s+)?e-?mail\s+to|e-?mail)\s+([^\s,]+@[^\s,]+)\s*(?:with (?:the )?subject\s+[\"']?(.+?)[\"']?\s+)?(?:saying|that says|telling (?:him|her|them)(?: that)?|:|about)\s*(.+)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:send\s+(?:an?\s+)?e-?mail\s+to|e-?mail)\s+([^\s,]+@[^\s,]+)\s*(?:with (?:the )?subject\s+[\"']?(.+?)[\"']?\s+)?(?:saying|that says|telling (?:him|her|them)(?: that)?|:|about)\s*(.+)$",
       lambda t, m, e: ("email_send", {"to": m.group(1).rstrip(".,:"), "subject": (m.group(2) or " ".join(m.group(3).split()[:7])).strip(" .").capitalize(), "body": m.group(3).strip()}), whole=True),
     R("orchestrator", r"\b(?:read|open|show)\s+(?:e-?mail|message|mail)\s+(?:number\s+|#)?(\d+)\b", lambda t, m, e: ("email_read", {"id": m.group(1)})),
     R("orchestrator", r"\b(check|read|show|list|any|new|unread)\b.*\b(e-?mails?|inbox|mail)\b", lambda t, m, e: ("email_inbox", {**({"unread_only": False} if re.search(r"\b(all|recent|latest)\b", t, re.I) else {})})),
@@ -615,31 +615,31 @@ RULES: list[Rule] = [
     R("automation", r"\brun (?:the )?(?:workflow|automation)\s+(.+)$", _run_workflow, whole=True),
     R("automation", r"\b(list|show|what).*(workflows?|automations?|scheduled tasks?)\b", lambda t, m, e: ("list_workflows", {})),
     # desktop control: must win over later rules ("click Run the tests" is a click, not a test run)
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:double[- ]click|click)\s+(?:on\s+)?(?:the\s+)?[\"'“]?(.+?)[\"'”]?(?:\s+(?:button|link|tab|menu|icon))?\s*[.!]?$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:double[- ]click|click)\s+(?:on\s+)?(?:the\s+)?[\"'“]?(.+?)[\"'”]?(?:\s+(?:button|link|tab|menu|icon))?\s*[.!]?$",
       lambda t, m, e: ("click_text", {"text": m.group(1), **({"double": True} if re.search(r"double", t, re.I) else {})}), whole=True),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?type\s+[\"'“]?(.+?)[\"'”]?(\s+and\s+(?:press|hit)\s+enter)?\s*$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?type\s+[\"'“]?(.+?)[\"'”]?(\s+and\s+(?:press|hit)\s+enter)?\s*$",
       lambda t, m, e: ("type_text", {"text": m.group(1), **({"press_enter": True} if m.group(2) else {})}), whole=True),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:press|hit)\s+((?:(?:ctrl|control|alt|shift|win|cmd|enter|esc|escape|tab|space|backspace|delete|up|down|left|right|home|end|f\d{1,2}|[a-z0-9])\s*\+?\s*)+)\s*$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:press|hit)\s+((?:(?:ctrl|control|alt|shift|win|cmd|enter|esc|escape|tab|space|backspace|delete|up|down|left|right|home|end|f\d{1,2}|[a-z0-9])\s*\+?\s*)+)\s*$",
       lambda t, m, e: ("press_keys", {"keys": re.sub(r"\s+", "", m.group(1)).strip("+") if "+" in m.group(1) else "+".join(m.group(1).split())}), whole=True),
     R("computer", r"\b(what'?s|what is|read|show)\b.*\b(on|in)\b.*\bclipboard\b|\bwhat (did )?i (just )?cop(y|ied)\b|\bsummari[sz]e what i (just )?copied\b", lambda t, m, e: ("clipboard_read", {})),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?copy\s+[\"'“]?(.+?)[\"'”]?\s+to\s+(?:the\s+|my\s+)?clipboard", lambda t, m, e: ("clipboard_write", {"text": m.group(1)}), whole=True),
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?copy\s+[\"'“]?(.+?)[\"'”]?\s+to\s+(?:the\s+|my\s+)?clipboard", lambda t, m, e: ("clipboard_write", {"text": m.group(1)}), whole=True),
     R("computer", r"\b(what'?s|what is|read|describe)\b.*\bon\b.*\bscreen\b|\bwhat am i looking at\b|\b(explain|read)\b.*\b(error|dialog|message)\b.*\bscreen\b|\bread (my |the )?screen\b", lambda t, m, e: ("screen_read", {})),
     R("computer", r"\b(what|which|list|show)\b.*\bwindows\b.*\b(open|running)?\b|\bopen windows\b", lambda t, m, e: ("list_windows", {})),
     # Windows look settings (exact registry steps in desktop.windows_setting): dark/light mode, accent colour, wallpaper
     R("computer", r"\b(?:switch|turn|change|set|go|put|enable|use|activate)\b.{0,25}?\b(dark|light|night)\s+(?:mode|theme)\b(?:\s+(on|off))?"
-      r"|^\s*(?:jarvis[,\s]+)?(dark|light)\s+(?:mode|theme)(?:\s+(on|off|please))?\s*[.!]?$",
+      r"|^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(dark|light)\s+(?:mode|theme)(?:\s+(on|off|please))?\s*[.!]?$",
       lambda t, m, e: ("windows_setting", {"setting": "light_mode" if ((m.group(1) or m.group(3) or "").lower() == "light")
                                            != bool(re.search(r"\b(off|disable)\b", t, re.I)) else "dark_mode"})),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:change|set|make|switch)\s+(?:the\s+|my\s+)?(?:windows\s+|system\s+|theme\s+|laptop\s+)?"
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:change|set|make|switch)\s+(?:the\s+|my\s+)?(?:windows\s+|system\s+|theme\s+|laptop\s+)?"
       r"(?:accent\s+)?colou?r\s+(?:to\s+|into\s+)?(#?[0-9a-z]+)\s*[.!]?$",
       lambda t, m, e: ("windows_setting", {"setting": "accent_color", "value": m.group(1)}), whole=True),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:change|set|make)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|desktop\s+background)\s+"
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:change|set|make)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|desktop\s+background)\s+"
       r"(?:to\s+|into\s+)?(.+?)\s*[.!]?$",
       lambda t, m, e: ("windows_setting", {"setting": "wallpaper", "value": m.group(1).strip("\"'")}), whole=True),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:(?:switch to|focus(?: on)?|bring up)\s+(?:the\s+)?(.+?)(?:\s+(?:window|app|application))?|(?:go to|show me|show)\s+(?:the\s+)?(.+?)\s+(?:window|app|application))\s*[.!]?$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:(?:switch to|focus(?: on)?|bring up)\s+(?:the\s+)?(.+?)(?:\s+(?:window|app|application))?|(?:go to|show me|show)\s+(?:the\s+)?(.+?)\s+(?:window|app|application))\s*[.!]?$",
       lambda t, m, e: ("focus_window", {"title": m.group(1) or m.group(2)}), whole=True),
     R("computer", r"\b(which|what) (window|app|application|program)\b.*\b(active|open|focused|using|in front)\b|\bactive window\b", lambda t, m, e: ("active_window", {})),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(un)?mute\b", lambda t, m, e: ("system_control", {"action": "volume_mute"}), whole=True),
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(un)?mute\b", lambda t, m, e: ("system_control", {"action": "volume_mute"}), whole=True),
     R("computer", r"\b(volume|sound)\b.*\b(up|louder|higher|increase|raise)\b|\b(louder|turn it up|increase the volume|raise the volume)\b", lambda t, m, e: ("system_control", {"action": "volume_up", "value": int(n.group(1)) if (n := re.search(r"\bby (\d+)", t)) else 5})),
     R("computer", r"\b(volume|sound)\b.*\b(down|quieter|lower|decrease|reduce)\b|\b(quieter|turn it down|lower the volume|decrease the volume)\b", lambda t, m, e: ("system_control", {"action": "volume_down", "value": int(n.group(1)) if (n := re.search(r"\bby (\d+)", t)) else 5})),
     R("computer", r"\bbrightness\b.*?(\d{1,3})\s*(?:%|percent)?", lambda t, m, e: ("system_control", {"action": "set_brightness", "value": min(int(m.group(1)), 100)})),
@@ -647,34 +647,34 @@ RULES: list[Rule] = [
     R("computer", r"\b(pause|resume|play)\b.*\b(music|song|video|playback|media)\b", lambda t, m, e: ("system_control", {"action": "media_play_pause"})),
     R("computer", r"\b(next|skip)\b.*\b(song|track)\b", lambda t, m, e: ("system_control", {"action": "media_next"})),
     R("computer", r"\bprevious (song|track)\b", lambda t, m, e: ("system_control", {"action": "media_previous"})),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit)\s+((?:https?://|www\.)\S+|[\w\-]+(?:\.[\w\-]+)*\.(?:com|org|net|io|dev|ai|app|co|edu|gov|in|uk)(?:/\S*)?)" + BROWSER_TAIL,
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit)\s+((?:https?://|www\.)\S+|[\w\-]+(?:\.[\w\-]+)*\.(?:com|org|net|io|dev|ai|app|co|edu|gov|in|uk)(?:/\S*)?)" + BROWSER_TAIL,
       lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),  # the user's own browser (signed in)
     # a well-known site by name, optionally in a named browser: "open youtube in chrome" (its last-used profile = their account)
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + SITE_NAMES + r")(?:\s+(?:website|site|page))?" + BROWSER_TAIL,
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + SITE_NAMES + r")(?:\s+(?:website|site|page))?" + BROWSER_TAIL,
       lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),
     # a site that is also an app only with "website" or a browser named; otherwise open_application below takes it
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
       + r")(?:\s+(?:website|site|page))?\s+" + BROWSER_WORDS + r"\s*[.!]?$",
       lambda t, m, e: ("open_url", {"url": m.group(1), **({"browser": b} if (b := browser_word(m.group(2))) else {})}), whole=True),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|go to|browse to|navigate to|visit|launch)\s+(?:the\s+|my\s+)?(" + APP_SITE_NAMES
       + r")\s+(?:website|site)\s*[.!]?$", lambda t, m, e: ("open_url", {"url": m.group(1)}), whole=True),
     # a page on this computer (e.g. one JARVIS just wrote): "open file:///C:/x/hello.html in your browser and tell me what it shows"
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:open|show|view|run|load)\s+(file:///\S+?|[A-Za-z]:[\\/]\S+?\.html?)(?:\s+in\s+(?:the|your|my)\s+browser)?(?:\s+and\s+.*)?\s*[.!?]?$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|show|view|run|load)\s+(file:///\S+?|[A-Za-z]:[\\/]\S+?\.html?)(?:\s+in\s+(?:the|your|my)\s+browser)?(?:\s+and\s+.*)?\s*[.!?]?$",
       lambda t, m, e: ("browser_open", {"url": m.group(1)}), whole=True),
     R("computer", r"\b(read|what'?s on|summari[sz]e) (the |this )?(current )?(web ?page|page in the browser|browser page)\b", lambda t, m, e: ("browser_read", {})),
     R("computer", r"\bclose (the )?browser\b", lambda t, m, e: ("browser_close", {})),
     # orchestrator-level
     R("orchestrator", r"\b(?:save|store|keep)\s+(?:that|this|it)\s+as\s+(?:a\s+)?(?:workflow|automation|routine|skill)(?:\s+(?:called|named)\s+[\"']?(.+?)[\"']?)?\s*[.!]?$",
       lambda t, m, e: ("save_as_workflow", {"name": (m.group(1) or "Saved routine").strip()}), whole=True),
-    R("orchestrator", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:do|run|repeat)\s+(?:that|this|it)(?:\s+again)?\s+(every\b.+|daily\b.*|each day\b.*)$",
+    R("orchestrator", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:do|run|repeat)\s+(?:that|this|it)(?:\s+again)?\s+(every\b.+|daily\b.*|each day\b.*)$",
       lambda t, m, e: ("save_as_workflow", {"name": "Repeat: " + m.group(1).strip(" .")[:40], "schedule": s}) if (s := _interval(t)) else None, whole=True),
     R("computer", r"\b(what'?s|what is|show|list)\b.*\b(trash|recycle bin|deleted files)\b", lambda t, m, e: ("list_trash", {})),
-    R("computer", r"^\s*(?:jarvis[,\s]+)?(?:please\s+)?(?:undo(?:\s+(?:that|it|the (?:last )?delet\w+))?|restore (?:the )?(?:last )?(?:deleted )?(?:file|one)|bring (?:it|that) back)\s*[.!]?$",
+    R("computer", r"^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:undo(?:\s+(?:that|it|the (?:last )?delet\w+))?|restore (?:the )?(?:last )?(?:deleted )?(?:file|one)|bring (?:it|that) back)\s*[.!]?$",
       lambda t, m, e: ("restore_from_trash", {}), whole=True),
     R("orchestrator", r"\b(brief me|briefing|what'?s on (today|my plate)|morning report)\b", lambda t, m, e: ("daily_briefing", {})),
     R("orchestrator", r"\bremind me\s+in\s+(\d+)\s*(minute|min|hour|hr)s?\s+(?:to|about|that)\s+(.+)$|\bremind me\s+(?:to|about)\s+(.+?)\s+in\s+(\d+)\s*(minute|min|hour|hr)s?\s*[.!]?$",
       lambda t, m, e: ("add_dev_task", {"title": (m.group(3) or m.group(4)).strip(" ."), "due_in_minutes": int(m.group(1) or m.group(5)) * (60 if (m.group(2) or m.group(6)).startswith("h") else 1)}), whole=True),
-    R("orchestrator", r"\b(?:generate|create|make|draw|paint|render)\b\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:image|picture|photo|illustration|drawing|logo|wallpaper|icon)\s+(?:of|for|showing|with)?\s*(.+)$|^\s*(?:jarvis[,\s]+)?(?:draw|paint)\s+(?:me\s+)?(.+)$",
+    R("orchestrator", r"\b(?:generate|create|make|draw|paint|render)\b\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:image|picture|photo|illustration|drawing|logo|wallpaper|icon)\s+(?:of|for|showing|with)?\s*(.+)$|^\s*(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:draw|paint)\s+(?:me\s+)?(.+)$",
       lambda t, m, e: ("generate_image", {"prompt": (m.group(1) or m.group(2)).strip(" .")}), whole=True),
     R("orchestrator", r"\b(what (did|have) i (do|done|accomplish)|accomplished|daily summary|summar\w+ (of )?(my|the) day|productivity)\b", lambda t, m, e: ("daily_summary", {})),
     R("orchestrator", r"\bremember (?:that|this:?)\s+(.+)$", lambda t, m, e: ("remember", {"content": m.group(1).strip(), "kind": "preference" if re.search(r"\b(prefer|like|always|never)\b", t, re.I) else "fact"})),
@@ -703,7 +703,7 @@ RULES: list[Rule] = [
     R("monitoring", r"\b(projects?|agents|ais|a\.i\.s|claude|codex|gemini|antigravity)\b.{0,30}\b(running|working|active|busy|doing)\b(?!\s+(?:the\s+)?tests?\b)"
       r"|\bhow many (?:ai|ais|agents|claudes?|sessions)\b|\bwhat (?:are|is) (?:my|the) (?:ai|ais|agents)\b|\b(?:running|active|current) projects\b",
       # "open claude", "close codex", "start the gemini project": commands about an app, not a status question
-      lambda t, m, e: None if re.match(r"^\W*(?:(?:hey\s+)?jarvis\W+)?(?:please\s+)?(?:open|launch|start|close|quit|switch|kill|stop|run)\b", t, re.I)
+      lambda t, m, e: None if re.match(r"^\W*(?:(?:hey\s+)?(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))\W+)?(?:please\s+)?(?:open|launch|start|close|quit|switch|kill|stop|run)\b", t, re.I)
       else ("running_projects", {})),
     R("monitoring", r"\b(performance|cpu|ram\b|memory usage|system (health|status|load)|how is my (computer|machine|system|pc|laptop)|running slow)", lambda t, m, e: ("system_stats", {})),
     R("monitoring", r"\bprocess(es)?\b|\bwhat('s| is) running\b", lambda t, m, e: ("list_processes", {"sort_by": "memory" if re.search(r"memory|ram", t, re.I) else "cpu"})),
@@ -732,12 +732,12 @@ RULES: list[Rule] = [
     R("computer", r"\b(find|locate|search for|look for|where (is|are))\b", _search_files),
     R("computer", r"\b(list|show|what'?s in)\b.*\b(folder|directory|files)\b|\b(list|show)\b.*(~|/|[A-Za-z]:[\\/])", _p("list_dir")),
     R("computer", r"\b(read|show|print|cat)\b.*?((?:~|/|[A-Za-z]:[\\/])\S+\.\w+)", lambda t, m, e: ("read_file", {"path": m.group(2)})),
-    R("computer", r"^\s*(?:hey\s+)?(?:jarvis[,\s]+)?(?:please\s+)?(?:open|launch|start)\s+(?:the\s+|my\s+)?(?!\S*://|[A-Za-z]:[\\/])(.+?)\s*(?:app|application)?[.!]?$", lambda t, m, e: ("open_application", {"name": m.group(1)})),
+    R("computer", r"^\s*(?:hey\s+)?(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))[,\s]+)?(?:please\s+)?(?:open|launch|start)\s+(?:the\s+|my\s+)?(?!\S*://|[A-Za-z]:[\\/])(.+?)\s*(?:app|application)?[.!]?$", lambda t, m, e: ("open_application", {"name": m.group(1)})),
 ]
 
 SMALL_TALK = [
     (r"^\s*(hi|hello|hey|good (morning|afternoon|evening))\b", lambda: "Hello. All systems are online. What do you need?"),
-    (r"\b(who|what) are you\b|\byour name\b", lambda: "I'm JARVIS, your personal assistant. I can inspect this computer, work with your projects and documents, research topics and run automations."),
+    (r"\b(who|what) are you\b|\byour name\b", lambda: "I'm Spideyy, your personal assistant. I can inspect this computer, work with your projects and documents, research topics and run automations."),
     (r"\bwhat (time|day|date)\b", lambda: time.strftime("It's %H:%M on %A, %d %B %Y.")),
     (r"\b(thanks|thank you)\b", lambda: "You're welcome."),
     (r"\bwhat can you do\b|\bhelp\b", lambda: CAPABILITIES),
@@ -751,7 +751,7 @@ CAPABILITIES = ("Here's what I can do right now:\n"
                 "- **Calendar and email**: today's agenda, add events, read your inbox, send email (always with your approval)\n"
                 "- **Desktop** (when enabled in Settings): read the screen, click things by name, type, clipboard, volume/brightness, drive a browser")
 OFFLINE_NOTE = ("I'm running on the built-in offline engine (no language model is configured), so I can only handle requests I can map to a "
-                "concrete capability. Set ANTHROPIC_API_KEY, or point JARVIS at a local model, for open-ended conversation and reasoning.")
+                "concrete capability. Set ANTHROPIC_API_KEY, or point Spideyy at a local model, for open-ended conversation and reasoning.")
 
 
 def match_rules(text: str, env: Env, agent: str | None = None, allow_whole: bool = True) -> tuple[Rule, tuple[str, dict]] | None:
@@ -1333,7 +1333,7 @@ RENDERERS: dict[str, Callable] = {
     "email_inbox": lambda d, q, t: ((f"{d['count']} {'unread ' if d['unread_only'] else ''}message(s):\n" + "\n".join(f"{m['id']}. **{m['subject'] or '(no subject)'}** - {m['from']} ({m['date'][:22]})" for m in d["messages"]) + "\n\nSay \"read email <number>\" to open one.") if d["messages"] else ("No unread email." if d["unread_only"] else "The inbox is empty.")),
     "email_read": lambda d, q, t: f"**{d['subject']}**\nFrom {d['from']} on {d['date']}\n\n{d['body'][:2500]}" + ("\n\n[truncated]" if d["truncated"] else ""),
     "email_send": lambda d, q, t: f"Email sent to {', '.join(d['sent_to'])}: \"{d['subject']}\".",
-    "list_trash": lambda d, q, t: ("JARVIS's trash holds:\n" + "\n".join(f"- {Path(i['original']).name} ({'deleted' if i['kind'] == 'deleted' else 'version before an edit'}, from `{i['original']}`)" for i in d["items"][:15]) + "\n\nSay \"undo that\" to restore the most recent deletion.") if d["items"] else "The trash is empty.",
+    "list_trash": lambda d, q, t: ("Spideyy's trash holds:\n" + "\n".join(f"- {Path(i['original']).name} ({'deleted' if i['kind'] == 'deleted' else 'version before an edit'}, from `{i['original']}`)" for i in d["items"][:15]) + "\n\nSay \"undo that\" to restore the most recent deletion.") if d["items"] else "The trash is empty.",
     "restore_from_trash": lambda d, q, t: f"Restored `{d['restored']}`.",
     "save_as_workflow": lambda d, q, t: f"Saved as workflow \"{d['name']}\" ({' -> '.join(d['steps'])})" + (f", schedule {d['schedule']}." if d["schedule"].get("type") != "manual" else ". Run it from Automation, or say \"run workflow " + d["name"] + "\"."),
     "clipboard_read": lambda d, q, t: (f"Your clipboard holds {d['chars']} characters:\n```\n{d['text'][:1500]}\n```" if d["text"].strip() else "Your clipboard is empty (or holds something that is not text)."),

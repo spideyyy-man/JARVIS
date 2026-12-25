@@ -161,7 +161,7 @@ def test_update_check_notifies_once_for_a_new_stable_release(client, monkeypatch
     assert first.json()["available"] is True
     assert first.json()["latest"] == "v0.1.2"
     notes = client.get("/api/notifications", headers=client.auth_headers).json()
-    matching = [n for n in notes if n["title"] == "JARVIS update available: v0.1.2"]
+    matching = [n for n in notes if n["title"] == "Spideyy update available: v0.1.2"]
     assert len(matching) == 1
 
 
@@ -184,7 +184,7 @@ def test_update_check_can_include_prerelease_for_explicit_e2e_channel(client, mo
     assert result.json()["available"] is True
     assert result.json()["latest"] == "v0.1.3-notification-e2e"
     notes = client.get("/api/notifications", headers=client.auth_headers).json()
-    matching = [n for n in notes if n["title"] == "JARVIS update available: v0.1.3-notification-e2e"]
+    matching = [n for n in notes if n["title"] == "Spideyy update available: v0.1.3-notification-e2e"]
     assert len(matching) == 1
 
 

@@ -416,7 +416,7 @@ def _fill_preview(args: dict) -> str:
         raise ValueError("nothing to fill")
     for v in values:
         if SENSITIVE.search(f"{v.get('label', '')}"):
-            raise SecurityError(f"JARVIS never fills '{v.get('label')}' - passwords, OTPs, card and ID numbers stay with you")
+            raise SecurityError(f"Spideyy never fills '{v.get('label')}' - passwords, OTPs, card and ID numbers stay with you")
     details_, answers = [v for v in values if "note" not in v], [v for v in values if "note" in v]
     lines = [f"- {v.get('label') or v.get('id')}: {v.get('value')}" for v in details_[:25]]
     for n, v in enumerate(answers[:25], 1):
@@ -456,7 +456,7 @@ def set_my_details(ctx: ToolContext, details: dict) -> dict:
             raise ValueError(f"'{v}' does not look like an email address")
         saved[key] = v[:200]
     if not saved and refused:
-        raise SecurityError("JARVIS does not store passwords, OTPs, card, bank or ID numbers" if any(SENSITIVE.search(r) for r in refused)
+        raise SecurityError("Spideyy does not store passwords, OTPs, card, bank or ID numbers" if any(SENSITIVE.search(r) for r in refused)
                             else f"I don't know where to keep '{', '.join(refused)}'")
     profile.update(saved)
     ctx.app.db.set_setting("profile", profile)
@@ -494,8 +494,8 @@ def register(reg: ToolRegistry) -> None:
                       {"direction": {"type": "string", "enum": ["up", "down", "top", "bottom"]}}, tab_scroll, timeout=15))
     reg.register(Tool("set_my_details", "Remember the user's details for filling forms, e.g. {\"email\": \"...\", \"phone\": \"...\"}. "
                       "Never passwords, OTPs, card, bank or ID numbers.", {"details": {"type": "object"}}, set_my_details, required=["details"]))
-    reg.register(Tool("my_details", "The details JARVIS has saved for filling forms.", {}, my_details))
+    reg.register(Tool("my_details", "The details Spideyy has saved for filling forms.", {}, my_details))
     reg.register(Tool("connector_pair", "Internal: a browser extension asks to connect (only the user can approve).",
                       {"extension": S, "browser": S}, connector_pair, required=["extension"], level=Level.CONFIRM, grantable=False,
-                      preview=lambda a: f"Let the JARVIS Connector extension in {a.get('browser') or 'your browser'} connect to JARVIS. "
+                      preview=lambda a: f"Let the JARVIS Connector extension in {a.get('browser') or 'your browser'} connect to Spideyy. "
                                         "It can then read the page you are on and fill forms - each fill still asks you first."))

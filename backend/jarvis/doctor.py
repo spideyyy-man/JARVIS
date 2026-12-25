@@ -59,7 +59,7 @@ async def diagnose(app, online: bool = True) -> list[dict]:
     # ---- language model
     chain = app.llm.providers
     if chain[0].name == "offline":
-        out.append(_r("Language model", WARN, "None configured: JARVIS is running on the built-in rule engine (fixed request shapes, no reasoning).",
+        out.append(_r("Language model", WARN, "None configured: Spideyy is running on the built-in rule engine (fixed request shapes, no reasoning).",
                       "Install Ollama, `ollama pull qwen2.5:3b`, and set JARVIS_LLM_PROVIDER=openai_compat, JARVIS_OPENAI_BASE_URL=http://127.0.0.1:11434/v1, JARVIS_OPENAI_MODEL=qwen2.5:3b."))
     for p in chain:
         if p.name == "offline":
@@ -74,7 +74,7 @@ async def diagnose(app, online: bool = True) -> list[dict]:
                 out.append(_r(f"Model: {p.name}", OK if res["seconds"] < 60 else WARN, f"{p.model} calls tools correctly. {speed}.",
                               "This model is slow on this machine; consider a smaller one (e.g. qwen2.5:3b)."))
             elif res["correct"]:
-                out.append(_r(f"Model: {p.name}", WARN, f"{p.model} only produced a usable tool call after JARVIS repaired it ({speed}). Expect occasional mistakes.",
+                out.append(_r(f"Model: {p.name}", WARN, f"{p.model} only produced a usable tool call after Spideyy repaired it ({speed}). Expect occasional mistakes.",
                               "A model with native tool calling (qwen2.5, llama3.1/3.2, mistral-nemo) will be more reliable."))
             else:
                 out.append(_r(f"Model: {p.name}", FAIL, f"{p.model} did not call the tool when asked (it replied: {res['text']!r}). It can chat but cannot act.",
@@ -192,7 +192,7 @@ async def diagnose(app, online: bool = True) -> list[dict]:
         except Exception as e:
             out.append(_r("Calendar", FAIL, f"{type(e).__name__}: {e}"))
     else:
-        out.append(_r("Calendar", WARN, "no external calendar connected (JARVIS's own events still work)", "Optional: set JARVIS_CALENDAR_ICS to your calendar's .ics link."))
+        out.append(_r("Calendar", WARN, "no external calendar connected (Spideyy's own events still work)", "Optional: set JARVIS_CALENDAR_ICS to your calendar's .ics link."))
     try:
         personal.mail_config(ToolContext(app))
         try:
@@ -243,7 +243,7 @@ def _listener_check(app) -> dict:
     models = app.settings.data_dir / "models" / "whisper"
     size = app.settings.stt_local_model
     have = any(models.glob(f"models--Systran--faster-whisper-{size}/snapshots/*/model.bin"))
-    return _r("Offline listener", OK if have else WARN, f"say “Hey Jarvis”; microphone: {mic}; speech model whisper-{size} " + ("downloaded" if have else "not downloaded yet"),
+    return _r("Offline listener", OK if have else WARN, f"say “Hey Spideyy”; microphone: {mic}; speech model whisper-{size} " + ("downloaded" if have else "not downloaded yet"),
               "" if have else f"It downloads by itself on first start (~{'480' if size == 'small' else '150'} MB).")
 
 

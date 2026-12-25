@@ -155,17 +155,21 @@ def test_the_hover_panel_lists_projects_with_a_dot_per_ai():
         root.destroy()
 
 
-def test_the_icon_is_solid_and_its_kolam_carries_the_state():
-    from jarvis.orb import COLORS, SIZE, OrbState, render, swell
+def test_spideyy_acts_out_the_state_and_takes_clicks():
+    from jarvis.orb import ACTS, FPS, SIZE, OrbState, act, frames, render
 
-    for state in ("waiting", "thinking", "speaking", "offline"):
-        img = render(OrbState(state=state, t=0.8, color=COLORS[state], timer=0.5, approval=state == "thinking"))
-        c = SIZE // 2
-        assert all(img.getpixel((c + dx, c + dy))[3] == 255 for dx in range(-18, 19, 4) for dy in (-10, 0, 10)), state
-    assert swell("waiting", 1.0) == swell("offline", 1.0) == 0 < swell("speaking", 1.0)  # still at rest, swells when speaking
-    assert swell("listening", 1.0, 0.0) == 0 and swell("listening", 1.0, 1.0) == 1  # follows the microphone
-    a, b = (render(OrbState(state="thinking", t=t, color=COLORS["thinking"])).tobytes() for t in (1.0, 1.2))
-    assert a != b  # the stroke runs
+    for clip in FPS:
+        assert len(frames(clip)) >= 20, clip  # every clip ships with the package
+    seen = {s: render(OrbState(state=s, t=1.0)).tobytes() for s in ("waiting", *ACTS, "offline")}
+    assert len(set(seen.values())) == 1 + len(set(ACTS.values())) + 1  # one look per act, and grey when off
+    img = render(OrbState(state="waiting", t=1.0))
+    assert all(img.getpixel((x, y))[3] > 0 for x in range(24, 73, 8) for y in range(16, 81, 8))  # no click falls through
+    assert img.size == (SIZE, SIZE) and img.getpixel((0, 0))[3] == 0
+    assert act(OrbState(hover=True)) == "hover" and act(OrbState(state="thinking", hover=True)) == "think"
+    assert act(OrbState(state="thinking", approval=True)) == "alert"  # needing a yes comes first
+    assert render(OrbState(state="thinking", t=1.0)).tobytes() != render(OrbState(state="thinking", t=1.2)).tobytes()
+    quiet, loud = (render(OrbState(state="listening", t=1.0, level=v)).getpixel((8, 40)) for v in (0.0, 1.0))
+    assert min(quiet[:3]) > 200 and loud[0] > 180 and loud[1] < 90  # the red meter follows the microphone
 
 
 def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening():
@@ -174,7 +178,7 @@ def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening()
 
     x, y = keep_on_screen(1330, 146, (0, 0, 1366, 728))  # the position found on the owner's laptop
     assert x + ORB - 6 <= 1366 and y == 146
-    assert keep_on_screen(-500, 9000, (0, 0, 1366, 728)) == (-6, 728 - ORB + 18)
+    assert keep_on_screen(-500, 9000, (0, 0, 1366, 728)) == (-6, 728 - ORB)
     data = {"last": {"request": "open notepad", "reply": "Opening it."}}
     assert caption_for("thinking", data)[1] == "open notepad"
     assert caption_for("speaking", data)[1] == "Opening it."
@@ -208,9 +212,9 @@ def test_project_colours_never_look_like_a_jarvis_state():
     from jarvis.workspace import CORE_COLORS, PROJECT_COLORS, assign_colors
 
     live = {k: v for k, v in COLORS.items() if k not in ("error", "offline", "loading")}
-    assert set(live.values()) == {COLORS["waiting"]}  # every working state is the same cyan
-    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#f4f1e4"  # the card follows the icon
-    reserved = [COLORS["error"], AMBER]  # JARVIS itself is white, so only the alarms own a hue
+    assert set(live.values()) == {COLORS["waiting"]}  # every working state is the same red
+    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#d3121f"  # the card follows the icon
+    reserved = [COLORS["error"], AMBER]  # he acts out the state; only the alarms own a hue
     for c in PROJECT_COLORS:
         h, s = _hue_sat(c)
         assert s > 0.5, c  # a real colour, not a grey
@@ -253,17 +257,16 @@ def test_long_project_names_no_longer_push_the_ai_dots_off_the_card():
         root.destroy()
 
 
-def test_the_resting_dots_wear_the_project_colours():
-    from jarvis.orb import COLORS, DOTS, R, SIZE, OrbState, render
+def test_the_dots_beside_him_wear_the_project_colours():
+    from jarvis.orb import SIZE, OrbState, render
 
     projects = (((245, 158, 11), 2, 1), ((167, 139, 250), 1, 0), ((52, 211, 153), 1, 1))
-    img = render(OrbState(state="waiting", t=1.0, color=COLORS["waiting"], projects=projects))
+    img = render(OrbState(state="waiting", t=1.0, projects=projects))
     for k, (rgb, _total, _working) in enumerate(projects):
-        px = img.getpixel((round(SIZE / 2 + DOTS[k][0] * R - 0.5), round(SIZE / 2 + DOTS[k][1] * R - 0.5)))
+        px = img.getpixel((8, SIZE // 2 + (k - 1) * 11))
         assert all(abs(a - b) < 40 for a, b in zip(px[:3], rgb)), (k, px)
-    # while JARVIS is busy the dots are its own again
-    assert render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"], projects=projects)).tobytes() == \
-        render(OrbState(state="thinking", t=1.0, color=COLORS["thinking"])).tobytes()
+    # while he is busy the dots are gone
+    assert render(OrbState(state="thinking", t=1.0, projects=projects)).tobytes() == render(OrbState(state="thinking", t=1.0)).tobytes()
 
 
 def test_pause_stops_talking_and_keeps_the_rest_of_the_reply_silent(jarvis):

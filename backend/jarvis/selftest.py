@@ -131,7 +131,7 @@ class SelfTest:
 
     async def _step_create(self, step: dict) -> None:
         reply, tools = await self._ask(step, (
-            f"Create the file {self.page} with a small HTML page: a heading 'JARVIS self-test' and a script that calculates 6 * 7 "
+            f"Create the file {self.page} with a small HTML page: a heading 'Spideyy self-test' and a script that calculates 6 * 7 "
             f"and writes 'Result: ' followed by the answer into a paragraph with the id result."), {"write_file", "create_directory"})
         if not self.page.is_file():
             step["status"], step["detail"] = "failed", (step["detail"] + " The file was not created. Tools used: " + (", ".join(t["tool"] for t in tools) or "none")).strip()
@@ -152,11 +152,11 @@ class SelfTest:
         reply, tools = await self._ask(step, f"Open {self.page.as_uri()} in your browser and tell me exactly what the page shows.", set())
         opened = [t for t in tools if t["tool"] == "browser_open"]
         if not opened or not any(t.get("ok") for t in opened):
-            step["status"], step["detail"] = "failed", "JARVIS did not open the page in its browser. Tools used: " + (", ".join(t["tool"] for t in tools) or "none")
+            step["status"], step["detail"] = "failed", "Spideyy did not open the page in its browser. Tools used: " + (", ".join(t["tool"] for t in tools) or "none")
         elif "42" not in reply:
             step["status"], step["detail"] = "failed", "The page was opened but the reply does not mention the script's result (42)."
         else:
-            step["status"], step["detail"] = "passed", "The page ran its script in the browser and JARVIS read the result (42)."
+            step["status"], step["detail"] = "passed", "The page ran its script in the browser and Spideyy read the result (42)."
         try:
             await self.app.browser.close()
         except Exception:  # noqa: BLE001
@@ -170,7 +170,7 @@ class SelfTest:
         if self.folder.exists():
             step["status"], step["detail"] = "failed", (step["detail"] + " The folder still exists.").strip()
         else:
-            step["status"], step["detail"] = "passed", "The folder is gone (moved to JARVIS trash, restorable)."
+            step["status"], step["detail"] = "passed", "The folder is gone (moved to Spideyy trash, restorable)."
 
     def _save(self) -> None:
         out = self.app.settings.data_dir / "selftest"

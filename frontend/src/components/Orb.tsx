@@ -1,24 +1,23 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AssistantState } from "../api";
 
 interface Props {
   state: AssistantState;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "lg";
+  /** An action waits for the owner's yes. */
+  needsYou?: boolean;
   /** Optional live amplitude source (0..1) for speaking/listening. */
   level?: () => number;
 }
 
-// a kolam: one unbroken line looping around four dots (the desktop icon draws the same, orb.py)
-const K = 0.85;
-const LOOP = "M" + Array.from({ length: 180 }, (_, i) => {
-  const t = (i / 180) * Math.PI * 2;
-  return `${(Math.cos(t) + K * Math.cos(3 * t)).toFixed(3)} ${(Math.sin(t) - K * Math.sin(3 * t)).toFixed(3)}`;
-}).join("L") + "Z";
-const DOTS = [[0, -1.15], [1.15, 0], [0, 1.15], [-1.15, 0]];
+// clip -> [frames, frames per second]; the same strips the desktop icon plays (backend/jarvis/assets/spideyy)
+const CLIPS = { idle: [48, 15], hover: [24, 15], listen: [24, 15], think: [40, 12], work: [24, 16], talk: [24, 15], alert: [20, 14], oops: [24, 12] } as const;
+const ACTS: Record<AssistantState, keyof typeof CLIPS> = { idle: "idle", listening: "listen", thinking: "think", executing: "work", speaking: "talk", error: "oops" };
 
-/** JARVIS's mark: a kolam whose motion shows the state. */
-export function Orb({ state, size = "sm", level }: Props) {
+/** Spideyy: a 3D character, played as finished frames, whose act shows the state. */
+export function Orb({ state, size = "sm", needsYou, level }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!el || !level || (state !== "speaking" && state !== "listening")) {
@@ -36,13 +35,20 @@ export function Orb({ state, size = "sm", level }: Props) {
     return () => cancelAnimationFrame(raf);
   }, [state, level]);
 
+  const clip = state === "idle" ? (needsYou ? "alert" : hover ? "hover" : "idle") : ACTS[state];
+  const [shown, setShown] = useState<keyof typeof CLIPS>("idle");
+  useEffect(() => { // the old act plays on until the next one is ready, so he never blinks out
+    let live = true;
+    const img = new Image();
+    img.src = `/spideyy/${clip}.webp`;
+    img.decode().catch(() => {}).then(() => { if (live) setShown(clip); });
+    return () => { live = false; };
+  }, [clip]);
+  const [n, fps] = CLIPS[shown];
   return (
-    <div ref={ref} className={`orb orb-${size}`} data-state={state} role="img" aria-label={`Assistant is ${state}`}>
-      <svg viewBox="-2.1 -2.1 4.2 4.2" aria-hidden="true">
-        <path className="loop" d={LOOP} />
-        <path className="run" d={LOOP} pathLength={100} />
-        {DOTS.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={0.21} />)}
-      </svg>
+    <div ref={ref} className={`orb orb-${size}`} data-state={state} role="img" aria-label={`Spideyy is ${needsYou ? "waiting for you" : state}`}
+      onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <i key={shown} style={{ backgroundImage: `url(/spideyy/${shown}.webp)`, backgroundSize: `${n * 100}% 100%`, animation: `play ${n / fps}s steps(${n}, jump-none) infinite` }} />
     </div>
   );
 }

@@ -460,7 +460,7 @@ def test_keyword_spotter_is_used_when_installed_and_whisper_checks_otherwise(tmp
 def test_keyword_file_lists_jarvis_and_hey_jarvis():
     from jarvis.listen import KWS_BOOST, KWS_KEYWORDS, KWS_THRESHOLD
 
-    assert [k.split(" @")[1] for k in KWS_KEYWORDS] == ["JARVIS", "HEY_JARVIS"]
+    assert [k.split(" @")[1] for k in KWS_KEYWORDS] == ["JARVIS", "HEY_JARVIS", "SPIDEYY", "SPIDY", "HEY_SPIDEYY"]
     assert all(" " not in k.split(" @")[1] for k in KWS_KEYWORDS)  # the label must be one word
     assert KWS_BOOST == 2.0 and KWS_THRESHOLD == 0.2  # measured: 6/6 of the owner's "Jarvis", 0 false wakes in 184 s
 
@@ -635,7 +635,7 @@ def test_learn_my_voice_starts_enrolment_and_says_how(home, tmp_path):
     started = []
     j.voice.listener = SimpleNamespace(running=lambda: True, start_enrollment=lambda n: started.append(n), set_talking=lambda on: None, _enroll=None)
     r = run(j.chat("learn my voice"))
-    assert started == [10] and "Jarvis" in r["text"] and r.get("enroll") and speaker.said and "10 times" in speaker.said[0]
+    assert started == [10] and "Spidey" in r["text"] and r.get("enroll") and speaker.said and "10 times" in speaker.said[0]
     j.voice.listener = None
     assert "isn't running" in run(j.chat("learn my voice"))["text"]  # no listener: says so, records nothing
     j.db.close()

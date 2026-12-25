@@ -141,7 +141,7 @@ class PathGuard:
             raise SecurityError(f"Path is protected (credentials/secrets): {path}")
         if write:
             if path == self.data_dir or (self.data_dir in path.parents and (self.data_dir / "reports") not in [path, *path.parents]):
-                raise SecurityError("JARVIS will not modify its own data directory")
+                raise SecurityError("Spideyy will not modify its own data directory")
             if any(part.casefold() == ".git" for part in path.parts):
                 raise SecurityError("Direct writes inside .git are not allowed")
             if path in self.roots:

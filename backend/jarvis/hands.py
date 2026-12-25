@@ -90,7 +90,7 @@ class Hands:
 
     @staticmethod
     def _plain(text: str) -> str:
-        return re.sub(r"^(?:jarvis\W+)?(?:please )?|[.!?,]+$", "", text.strip().lower()).strip()
+        return re.sub(r"^(?:(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))\W+)?(?:please )?|[.!?,]+$", "", text.strip().lower()).strip()
 
     def wants(self, text: str) -> bool:
         """Would act() treat this as typing or a key?"""

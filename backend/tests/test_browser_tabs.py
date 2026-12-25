@@ -134,7 +134,7 @@ def test_browser_close_is_capability_gated_and_requires_approval():
 
     assert tool.level is Level.CONFIRM
     assert tool.preview({"tab_id": "tab-1"}) == "Close browser tab tab-1"
-    assert tool.preview({}) == "Close the entire JARVIS browser session"
+    assert tool.preview({}) == "Close the entire Spideyy browser session"
 
     app.enabled = False
     with pytest.raises(SecurityError, match="browser control"):

@@ -209,7 +209,7 @@ def _trash_entry(ctx: ToolContext, name: str) -> tuple[str, dict]:
     else:  # default: the most recent real deletion
         hit = next((i for i in items if i["kind"] == "deleted"), None)
     if not hit:
-        raise FileNotFoundError("Nothing matching that is in JARVIS's trash")
+        raise FileNotFoundError("Nothing matching that is in Spideyy's trash")
     return hit["name"], hit
 
 
@@ -300,7 +300,7 @@ def register(reg: ToolRegistry, app) -> None:
     reg.register(Tool("recent_files", "Files modified in the last N days under a folder.", {"root": S, "days": {"type": "integer"}, "limit": {"type": "integer"}}, recent_files, timeout=40))
     reg.register(Tool("organize_folder_plan", "Dry run: show how a folder's loose files would be sorted into category subfolders. Changes nothing.", {"path": S}, organize_folder_plan, required=["path"]))
 
-    reg.register(Tool("list_trash", "Files JARVIS deleted or backed up before editing; these can be restored.", {}, list_trash))
+    reg.register(Tool("list_trash", "Files Spideyy deleted or backed up before editing; these can be restored.", {}, list_trash))
 
     C = Level.CONFIRM
     reg.register(Tool("restore_from_trash", "Undo a delete, or roll a file back to its version from before an edit. With no name, restores the most recent deletion.",
@@ -317,5 +317,5 @@ def register(reg: ToolRegistry, app) -> None:
                       preview=lambda a: f"Move {g.resolve(a['source'], write=True)} -> {g.resolve(a['destination'], write=True)}"))
     reg.register(Tool("copy_path", "Copy a file/folder.", {"source": S, "destination": S}, copy_path, required=["source", "destination"], level=C, trust_eligible=True,
                       preview=lambda a: f"Copy {g.resolve(a['source'])} -> {g.resolve(a['destination'], write=True)}"))
-    reg.register(Tool("delete_path", "Delete a file/folder (moved to JARVIS trash, recoverable).", {"path": S}, delete_path, required=["path"], level=C,
+    reg.register(Tool("delete_path", "Delete a file/folder (moved to Spideyy trash, recoverable).", {"path": S}, delete_path, required=["path"], level=C,
                       preview=lambda a: f"DELETE {g.resolve(a['path'], write=True)} (moved to trash, recoverable)"))

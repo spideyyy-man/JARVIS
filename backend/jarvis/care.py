@@ -30,7 +30,7 @@ NAMES = {"chrome": "Chrome", "msedge": "Edge", "code": "VS Code", "winword": "Wo
          "whatsapp": "WhatsApp", "chatgpt": "ChatGPT", "windowsterminal": "Terminal"}
 NEVER_CLOSE = {"explorer", "python", "pythonw", "applicationframehost", "textinputhost", "systemsettings", "shellexperiencehost", "searchhost"}
 
-_LEAD = r"^\W*(?:(?:hey\s+)?jarvis\W+)?(?:(?:yes|ok(?:ay)?)\W+)?(?:please\s+)?"
+_LEAD = r"^\W*(?:(?:hey\s+)?(?:jarvis|sp[iy]d(?:e*y+|ie|ee|i))\W+)?(?:(?:yes|ok(?:ay)?)\W+)?(?:please\s+)?"
 CLOSE = re.compile(_LEAD + r"(?:close|quit|shut\s*down)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|application))?(?:\s+please)?\W*$", re.I)
 WHAT_CLOSE = re.compile(_LEAD + r"what\s+(?:can|should)\s+(?:i|we|you)\s+close\b", re.I)
 STOP_ASKING = re.compile(_LEAD + r"(?:stop asking|don'?t ask)(?:\s+me)?(?:\s+about\s+(?:the\s+)?(?:memory|ram|that))?\W*$", re.I)
@@ -122,7 +122,7 @@ class Care:
 
     def ask(self, kind: str, question: str, choices: list[str], data=None) -> None:
         self.offer = {"kind": kind, "question": question, "choices": choices, "until": time.time() + OFFER_FOR, "data": data}
-        self.app.proactive.announce("JARVIS asks", question, "question")
+        self.app.proactive.announce("Spideyy asks", question, "question")
         self.app.voice.listen_for_answer()
         self.app.bus.emit("assistant.offer", question=question, choices=choices)
 

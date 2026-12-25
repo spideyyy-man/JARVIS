@@ -43,7 +43,7 @@ export function ApprovalCard({ approval, showSource = false }: { approval: Appro
       </header>
       {pending && (approval.origin?.untrusted?.length ?? 0) > 0 && (
         <div className="note note-warning" role="alert" data-testid="untrusted-warning">
-          <b>Check this carefully.</b> JARVIS asked for this right after reading outside content ({approval.origin.untrusted!.join(", ").replace(/_/g, " ")}).
+          <b>Check this carefully.</b> Spideyy asked for this right after reading outside content ({approval.origin.untrusted!.join(", ").replace(/_/g, " ")}).
           Web pages, emails and on-screen text can contain planted instructions. Approve only if this is what <i>you</i> asked for.
         </div>
       )}

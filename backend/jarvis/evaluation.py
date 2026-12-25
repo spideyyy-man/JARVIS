@@ -286,11 +286,11 @@ async def run_evaluation(*, live_model: bool = False, live_embeddings: bool = Fa
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Evaluate JARVIS memory, routing, tool reliability and model reasoning.")
+    parser = argparse.ArgumentParser(description="Evaluate Spideyy memory, routing, tool reliability and model reasoning.")
     parser.add_argument("--live-model", action="store_true", help="run safe no-tools probes against the configured primary LLM")
     parser.add_argument("--live-embeddings", action="store_true", help="run retrieval and routing probes using the configured embedding model")
     parser.add_argument("--timeout", type=float, default=120.0, help="seconds allowed per live model probe")
-    parser.add_argument("--output", type=Path, help="report path (default: <JARVIS data dir>/evaluations/latest.json)")
+    parser.add_argument("--output", type=Path, help="report path (default: <Spideyy data dir>/evaluations/latest.json)")
     args = parser.parse_args()
     report = asyncio.run(run_evaluation(live_model=args.live_model, live_embeddings=args.live_embeddings, timeout=args.timeout, output=args.output))
     print(json.dumps(report, indent=2, ensure_ascii=False))

@@ -13,7 +13,7 @@ const LABELS: Record<string, string> = {
 };
 const COMMON = ["full_name", "email", "phone", "date_of_birth", "gender", "address", "city", "state", "pincode", "college", "course", "roll_number"];
 
-/** Settings: the JARVIS Connector extension (status + key) and the details JARVIS fills forms with. */
+/** Settings: the JARVIS Connector extension (status + key) and the details Spideyy fills forms with. */
 export function BrowserConnector() {
   const conn = useApi(() => api.connector(), []);
   const det = useApi(() => api.details(), []);
@@ -30,7 +30,7 @@ export function BrowserConnector() {
     try {
       const r = await api.putDetails(edit);
       setEdit({});
-      setNote(r.refused.length ? `Not saved: ${r.refused.join(", ")} (JARVIS never keeps passwords, OTPs, card, bank or ID numbers).` : "Saved.");
+      setNote(r.refused.length ? `Not saved: ${r.refused.join(", ")} (Spideyy never keeps passwords, OTPs, card, bank or ID numbers).` : "Saved.");
       det.reload();
     } catch (e) {
       setNote(errText(e));
@@ -50,13 +50,13 @@ export function BrowserConnector() {
               </span>
             </div>
             <p className="soft">
-              Lets JARVIS read the page you are on and fill forms in your own Chrome or Edge - after you say yes. It never fills
+              Lets Spideyy read the page you are on and fill forms in your own Chrome or Edge - after you say yes. It never fills
               passwords, OTPs, card or ID numbers and never presses Submit on its own.
             </p>
             <ol className="soft" style={{ margin: 0, paddingLeft: 18 }}>
               <li>Open <span className="num">edge://extensions</span> (or <span className="num">chrome://extensions</span>) and turn on Developer mode.</li>
-              <li>Load unpacked → choose the <span className="num">extension</span> folder inside the JARVIS folder.</li>
-              <li>JARVIS then asks you to approve the browser - on the JARVIS icon (amber) or under Approvals. Approve once.</li>
+              <li>Load unpacked → choose the <span className="num">extension</span> folder inside the Spideyy folder.</li>
+              <li>Spideyy then asks you to approve the browser - on the Spideyy icon (amber) or under Approvals. Approve once.</li>
             </ol>
             {conn.data.last_attempt && (
               <p className="soft" data-testid="connector-attempt">Last attempt {conn.data.last_attempt.at}: {conn.data.last_attempt.result}</p>
@@ -79,7 +79,7 @@ export function BrowserConnector() {
         <Loading error={det.error} loading={det.loading} empty={!det.data} />
         {det.data && (
           <div className="col" style={{ gap: 6 }}>
-            <p className="soft">Say "Jarvis, fill this form" on any form. Stored only on this computer. You can also just say "my email is …".</p>
+            <p className="soft">Say "Spideyy, fill this form" on any form. Stored only on this computer. You can also just say "my email is …".</p>
             {keys.map((k) => (
               <label key={k} className="field">
                 <span>{LABELS[k] ?? k}</span>

@@ -11,7 +11,7 @@ export const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]
 
 export const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** How speech recognition in each language tends to write "Jarvis". Used only when the wake word is "jarvis". */
+/** How speech recognition in each language tends to write "Spideyy". Used only when the wake word is "spideyy" or "jarvis". */
 export const WAKE_ALIASES: Record<string, string[]> = {
   hi: ["जार्विस", "जारविस", "जार्वीस"],
   mr: ["जार्विस", "जारविस"],
@@ -48,8 +48,8 @@ export const SPEECH_LANGUAGES: { code: string; label: string }[] = [
  * "jarvis", its spellings in the recognition language's script. */
 export function wakeWords(wake: string, lang: string): string[] {
   const own = (wake || "").split(",").map((w) => norm(w)).filter(Boolean);
-  const words = own.length ? own : ["jarvis"];
-  if (words.includes("jarvis")) words.push(...(WAKE_ALIASES[(lang || "").split("-")[0].toLowerCase()] ?? []));
+  const words = own.length ? own : ["spideyy"];
+  if (words.includes("jarvis") || words.includes("spideyy")) words.push("jarvis", "spideyy", "spidey", "spidy", ...(WAKE_ALIASES[(lang || "").split("-")[0].toLowerCase()] ?? []));
   return [...new Set(words)];
 }
 

@@ -62,6 +62,7 @@ def speakable(md: str) -> str:
     """Markdown -> plain words worth saying (same rules as the page's speakable())."""
     t = re.sub(r"```[\s\S]*?```", " code block omitted. ", md)
     t = re.sub(r"```[\s\S]*$", " ", t)
+    t = re.sub(r"\bSpideyy\b", "Spidey", t, flags=re.I)  # the voices stumble over the second y
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)
     tamil = bool(TAMIL.search(md))

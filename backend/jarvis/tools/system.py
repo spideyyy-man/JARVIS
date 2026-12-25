@@ -379,7 +379,7 @@ def open_url(ctx: ToolContext, url: str, browser: str = "") -> dict:
     target = normalize_url(site_url(url))
     host = (re.match(r"https?://([^/:]+)", target) or [None, ""])[1]
     if host in ("127.0.0.1", "localhost", "::1") and f":{ctx.app.settings.port}" in target:
-        raise SecurityError("JARVIS will not open its own control interface")
+        raise SecurityError("Spideyy will not open its own control interface")
     which = browser_name(browser)
     if which:
         exe, profile, name = browser_profile(which)
@@ -418,7 +418,7 @@ def _script_refusal(ctx: ToolContext, code: str) -> str:
     low = code.lower().replace("/", "\\")
     for p in [*ctx.app.guard.blocked, ctx.app.settings.data_dir]:
         if str(p).lower().rstrip("\\") in low or (p == ctx.app.settings.data_dir and ".jarvis\\" in low):
-            return f"The script touches {p}, which JARVIS scripts may not use"
+            return f"The script touches {p}, which Spideyy scripts may not use"
     return ""
 
 

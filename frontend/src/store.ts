@@ -189,10 +189,10 @@ export function initStore() {
     pushToast(n.level === "error" ? "error" : n.level === "warning" ? "warning" : "info", n.title, n.body);
   });
   bus.on("assistant.announce", (e) => {
-    if (!e.server_speaks) voice.announce(String(e.text ?? "")); // JARVIS itself already said it (no second voice)
+    if (!e.server_speaks) voice.announce(String(e.text ?? "")); // Spideyy itself already said it (no second voice)
   });
   bus.on("timers.changed", (e) => setState({ timers: (e.timers as Timer[]) ?? [] }));
-  bus.on("ui.listen", () => voice.listenNow()); // Ctrl+Alt+J or the tray's "Talk to JARVIS"
+  bus.on("ui.listen", () => voice.listenNow()); // Ctrl+Alt+J or the tray's "Talk to Spideyy"
   bus.on("voice.engine", (e) => {
     const st = (e.status ?? {}) as { running?: boolean; state?: string };
     voice.setLocal(!!st.running, st.state ?? "");

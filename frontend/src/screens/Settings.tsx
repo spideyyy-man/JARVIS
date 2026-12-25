@@ -76,7 +76,7 @@ export function SettingsScreen() {
 
   return (
     <>
-      <ScreenHead title="Settings" sub="JARVIS reads on its own, and asks before it changes anything." />
+      <ScreenHead title="Settings" sub="Spideyy reads on its own, and asks before it changes anything." />
       <div className="tabs" role="tablist" aria-label="Settings sections">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`tab-${id}`}>{label}</button>
@@ -92,7 +92,7 @@ export function SettingsScreen() {
                 {s.voice_local && !s.voice_local.unavailable && (
                   <label className="field"><span>Listen with</span>
                     <select className="select" value={s.voice.engine ?? "local"} onChange={(e) => voice({ engine: e.target.value as VoiceSettings["engine"] })} data-testid="voice-engine">
-                      <option value="local">JARVIS on this computer (works offline)</option>
+                      <option value="local">Spideyy on this computer (works offline)</option>
                       <option value="browser">The browser (needs internet)</option>
                     </select>
                   </label>
@@ -101,14 +101,14 @@ export function SettingsScreen() {
                   <label className="field grow"><span>Wake word</span><input className="input" value={wake ?? s.voice.wake_word} onChange={(e) => setWake(e.target.value)} data-testid="wake-word" /></label>
                   <button type="submit" className="btn" disabled={!wake?.trim() || wake.trim().toLowerCase() === s.voice.wake_word} data-testid="wake-save">Save</button>
                 </form>
-                <label className="field"><span>Speech language (what you speak to JARVIS in)</span>
+                <label className="field"><span>Speech language (what you speak to Spideyy in)</span>
                   <select className="select" value={s.voice.language ?? ""} onChange={(e) => voice({ language: e.target.value })} data-testid="voice-language">
                     {SPEECH_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}{l.code ? ` (${l.code})` : ""}</option>)}
                   </select>
                 </label>
                 {s.voice.language && s.voice.language !== "auto" && !s.voice.language.startsWith("en") && (
                   <p className="soft" data-testid="voice-language-note">
-                    Say “Jarvis” as usual - it is also recognised when written in this language's script. JARVIS replies in the
+                    Say “Spideyy” as usual - it is also recognised when written in this language's script. Spideyy replies in the
                     language you use, but its local model is small: expect more mistakes than in English, and simple commands
                     like “volume up” work best in English. With no voice chosen below, one that speaks this language is used if Edge has it.
                   </p>
@@ -136,7 +136,7 @@ export function SettingsScreen() {
                     onBlur={(e) => { if (e.target.value.trim() !== s.proactive.briefing_time) void put({ proactive: { briefing_time: e.target.value.trim() } }, "Briefing time saved."); }} />
                 </label>
                 <div className="row between"><span>Continuous conversation</span><Switch checked={s.voice.continuous} label="Continuous conversation" onChange={(v) => voice({ continuous: v })} /></div>
-                <label className="field"><span>Whose voice JARVIS obeys (needs "Learn my voice" first)</span>
+                <label className="field"><span>Whose voice Spideyy obeys (needs "Learn my voice" first)</span>
                   <select className="select" value={s.voice.owner_voice ?? "watch"} onChange={(e) => voice({ owner_voice: e.target.value as VoiceSettings["owner_voice"] })} data-testid="owner-voice">
                     <option value="watch">Anyone - only record how sure it is that it's you</option>
                     <option value="approvals">Only I can approve actions by voice</option>
@@ -144,7 +144,7 @@ export function SettingsScreen() {
                   </select>
                 </label>
                 <div className="row between" data-testid="learn-voice">
-                  <span className="soft">Teach JARVIS your voice: say “Jarvis” 10 times after the beeps, so it answers your call at once.</span>
+                  <span className="soft">Teach Spideyy your voice: say “Spideyy” 10 times after the beeps, so it answers your call at once.</span>
                   <button type="button" className="btn" data-testid="learn-voice-btn"
                     onClick={async () => { setErr(""); try { const r = await api.voiceEnroll(); setSaved(r.message); } catch (e) { setErr(errText(e)); } }}>
                     Learn my voice
@@ -171,7 +171,7 @@ export function SettingsScreen() {
         </>}
         {tab === "permissions" && <>
         <Panel title="Capabilities" icon={<ShieldQuestion size={14} />} testid="capabilities">
-          <p className="soft">High-impact abilities. All are off until you switch them on here; JARVIS cannot switch them on itself. Even when on, every click, keystroke and form entry still waits for your approval.</p>
+          <p className="soft">High-impact abilities. All are off until you switch them on here; Spideyy cannot switch them on itself. Even when on, every click, keystroke and form entry still waits for your approval.</p>
           {Object.entries(s?.capabilities ?? {}).map(([name, c]) => (
             <div key={name} className="row between cap-row" data-testid="capability" data-cap={name}>
               <div><b>{name.replace(/_/g, " ")}</b><div className="soft">{c.description}</div></div>
@@ -209,7 +209,7 @@ export function SettingsScreen() {
           )}
         </Panel>
           <Panel title="File access" icon={<FolderLock size={14} />} testid="file-access">
-            <p className="soft">JARVIS can only see inside these folders. Credential files are never readable. Change with <span className="num">JARVIS_ALLOWED_ROOTS</span>.</p>
+            <p className="soft">Spideyy can only see inside these folders. Credential files are never readable. Change with <span className="num">JARVIS_ALLOWED_ROOTS</span>.</p>
             <div className="col num" style={{ gap: 3 }}>{(s?.allowed_roots ?? []).map((r) => <span key={r} data-testid="allowed-root">{r}</span>)}</div>
             <dl className="kv"><dt>Data</dt><dd className="num">{s?.data_dir}</dd></dl>
           </Panel>
@@ -252,7 +252,7 @@ export function SettingsScreen() {
           {s && (
             <div className="col" style={{ gap: 0 }}>
               {([["fast_path", "Instant answers for simple commands", "When a model is configured, recognisable commands (“turn the volume up”) skip it and run immediately."],
-                 ["auto_continue", "Continue a task after I approve", "After you approve or deny a step, JARVIS picks the task back up instead of stopping."],
+                 ["auto_continue", "Continue a task after I approve", "After you approve or deny a step, Spideyy picks the task back up instead of stopping."],
                  ["auto_memory", "Learn from what I say", "Remembers lasting facts you state in passing (“I prefer…”, “my manager is…”). Review them under Memory."]] as const).map(([key, title, desc]) => (
                 <div key={key} className="row between cap-row" data-testid="behaviour-row" data-key={key}>
                   <div><b style={{ textTransform: "none" }}>{title}</b><div className="soft">{desc}</div></div>

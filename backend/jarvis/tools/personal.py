@@ -220,12 +220,12 @@ def calendar_add(ctx: ToolContext, title: str, when: str, duration_minutes: int 
            "location": location, "reminded": 0, "created": time.time()}
     ctx.app.db.insert("events", row)
     return {"id": row["id"], "title": title, "start": start.strftime("%A %d %B %H:%M"), "duration_minutes": duration_minutes,
-            "note": "Stored in JARVIS's own calendar (not written to your external calendar)."}
+            "note": "Stored in Spideyy's own calendar (not written to your external calendar)."}
 
 
 def calendar_remove(ctx: ToolContext, id: str) -> dict:
     if not ctx.app.db.one("SELECT id FROM events WHERE id=?", (id,)):
-        raise KeyError(f"No JARVIS event {id}")
+        raise KeyError(f"No Spideyy event {id}")
     ctx.app.db.execute("DELETE FROM events WHERE id=?", (id,))
     return {"removed": id}
 
@@ -345,9 +345,9 @@ def register(reg: ToolRegistry, app) -> None:
     S, I = {"type": "string"}, {"type": "integer"}
     app.db.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, title TEXT, start REAL, end REAL, location TEXT DEFAULT '', reminded INTEGER DEFAULT 0, created REAL)")
     reg.register(Tool("calendar_events", "Events on the user's calendar for a span of days (default: today). start_in_days=1 means starting tomorrow.", {"days": I, "start_in_days": I}, calendar_events, timeout=40))
-    reg.register(Tool("calendar_add", "Add an event to JARVIS's own calendar; JARVIS announces it shortly before it starts. `when` accepts 'tomorrow 3pm', 'friday 10:30', '2026-11-17 15:00'.",
+    reg.register(Tool("calendar_add", "Add an event to Spideyy's own calendar; Spideyy announces it shortly before it starts. `when` accepts 'tomorrow 3pm', 'friday 10:30', '2026-11-17 15:00'.",
                       {"title": S, "when": S, "duration_minutes": I, "location": S}, calendar_add, required=["title", "when"]))
-    reg.register(Tool("calendar_remove", "Remove an event that was added through JARVIS.", {"id": S}, calendar_remove, required=["id"]))
+    reg.register(Tool("calendar_remove", "Remove an event that was added through Spideyy.", {"id": S}, calendar_remove, required=["id"]))
     reg.register(Tool("email_inbox", "List recent (by default unread) emails: sender, subject, date.", {"limit": I, "unread_only": {"type": "boolean"}}, email_inbox, timeout=60))
     reg.register(Tool("email_read", "Read one email by the id from email_inbox. Does not mark it as read.", {"id": S}, email_read, required=["id"], timeout=60))
     send = Tool("email_send", "Send an email from the user's account. Always shown to the user for approval first.", {"to": S, "subject": S, "body": S}, email_send,

@@ -1,4 +1,4 @@
-// Typed client for the JARVIS backend. The auth token lives in an HttpOnly cookie; this file never sees it.
+// Typed client for the Spideyy backend. The auth token lives in an HttpOnly cookie; this file never sees it.
 
 export type AssistantState = "idle" | "listening" | "thinking" | "speaking" | "executing" | "error";
 export type Level = "read" | "confirm";
@@ -187,7 +187,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Cannot reach the JARVIS backend.");
+    throw new ApiError(0, "Cannot reach the Spideyy backend.");
   }
   let data: unknown = null;
   const text = await res.text();

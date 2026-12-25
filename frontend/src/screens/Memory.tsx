@@ -4,7 +4,7 @@ import { api } from "../api";
 import { errText, useApi, useStore } from "../store";
 import { Loading } from "../components/Panel";
 
-/** What JARVIS has saved about you: read it, correct it, remove it. */
+/** What Spideyy has saved about you: read it, correct it, remove it. */
 export function Memory() {
   const rev = useStore((s) => s.rev.tool);
   const memory = useApi(api.memory, [rev]);
