@@ -64,9 +64,9 @@ def test_tamil_rules_never_take_english_requests(phrase):
 
 @pytest.mark.parametrize("phrase,expect", [
     ("what time is it?", r"^It's \d{1,2}:\d\d [AP]M\.$"), ("Jarvis, what's the time", r"^It's "), ("what day is today", r"^Today is \w+day, "),
-    ("hello", r"^Hello"), ("thank you jarvis", r"welcome"), ("who are you?", r"JARVIS"),
+    ("hello", r"^Hello"), ("thank you jarvis", r"welcome"), ("who are you?", r"Spideyy"),
     ("நேரம் என்ன", r"^இப்போ (காலை|மதியம்|மாலை|இரவு) \d{1,2}:\d\d\.$"), ("இப்போ என்ன நேரம்?", r"^இப்போ "), ("மணி என்ன ஆச்சு", r"^இப்போ "),
-    ("இன்னைக்கு என்ன நாள்", r"^இன்னைக்கு \S+கிழமை, "), ("வணக்கம் ஜார்விஸ்", r"^வணக்கம்"), ("நன்றி", r"^சந்தோஷம்"), ("நீ யார்?", r"JARVIS"),
+    ("இன்னைக்கு என்ன நாள்", r"^இன்னைக்கு \S+கிழமை, "), ("வணக்கம் ஜார்விஸ்", r"^வணக்கம்"), ("நன்றி", r"^சந்தோஷம்"), ("நீ யார்?", r"Spideyy"),
 ])
 def test_instant_replies(phrase, expect):
     reply = fast_talk(phrase)
