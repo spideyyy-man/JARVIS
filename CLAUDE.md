@@ -664,6 +664,7 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   (`.asst.has-log`); the Assistant's switches are gone (speaker button by the text box; "Listen with" is in Settings).
   Settings has tabs Voice | Model | Permissions | Activity | More. Checked with screenshots of a throw-away instance at
   460x704 and 1280x720, not on the owner's screen; `frontend/e2e/smoke.mjs` was updated for the tabs but not run.
+  The updater waits 5 min for a new version to answer (75 s rolled good updates back: with ~0.7 GB free JARVIS needs ~2 min to start).
   Bump `jarvis.__version__` for every release, or the app keeps offering the update it already has.
 - **Personal-agent look** (2026-12-25, 0.1.15; supersedes "Look", "Window layout"'s voice mark, the 3D core and
   "Show all pages"; the owner asked for it): three pages only - Today | Memory | Settings. The mark is a kolam (one line

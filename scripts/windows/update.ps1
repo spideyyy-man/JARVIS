@@ -100,7 +100,8 @@ function Start-Jarvis {
         return Start-Process $pythonw "-m jarvis.desktop_app" -WorkingDirectory $InstallRoot -PassThru
     } finally { $env:PYTHONPATH = $previous }
 }
-function Wait-Healthy([int]$Seconds=60) {
+# Low on memory, the owner's laptop took 109 s to open the port; giving up sooner rolls back a good update.
+function Wait-Healthy([int]$Seconds=300) {
     $until = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $until) {
         try {
@@ -253,7 +254,7 @@ try {
 
     Step "Restart and verify HTTP health"
     $null = Start-Jarvis
-    if (-not (Wait-Healthy 75)) { throw "New version did not become healthy within 75 seconds." }
+    if (-not (Wait-Healthy)) { throw "New version did not become healthy within 5 minutes." }
     Write-Host "Updated to $($release.tag_name), commit $commit." -ForegroundColor Green
     Write-Host "Previous code retained at $legacy"
     Write-Host "The .env file, ~/.jarvis database, and local model directory were not moved."
@@ -286,7 +287,7 @@ try {
                 else { Write-Host "FAIL: protected user-data hashes changed; inspect the evidence file." -ForegroundColor Red }
             }
             $null = Start-Jarvis
-            if (Wait-Healthy 60) { Write-Host "Rollback successful; previous JARVIS is healthy." -ForegroundColor Green }
+            if (Wait-Healthy) { Write-Host "Rollback successful; previous JARVIS is healthy." -ForegroundColor Green }
             else { Write-Host "Previous code restored, but health check did not pass." -ForegroundColor Red }
             if ($integrityPassed -eq $false) { Write-Host "Rollback restored code but user-data integrity verification failed." -ForegroundColor Red }
         } else { Write-Host "No rollback snapshot found. Existing files were not intentionally deleted." -ForegroundColor Red }
