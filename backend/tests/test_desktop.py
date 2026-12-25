@@ -360,7 +360,7 @@ def test_started_without_a_console_output_goes_to_a_log(tmp_path, monkeypatch):
     print("hello from a windowless start")
     sys.stderr.write("an error line\n")
     text = log.read_text(encoding="utf-8")
-    assert "JARVIS started" in text and "hello from a windowless start" in text and "an error line" in text
+    assert "Spideyy started" in text and "hello from a windowless start" in text and "an error line" in text
     sys.stdout.close()
 
 
