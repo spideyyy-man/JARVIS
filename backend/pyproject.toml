@@ -31,7 +31,7 @@ desktop = ["mss>=9", "rapidocr-onnxruntime>=1.2", "pynput>=1.7", "pillow>=10", "
 jarvis = "jarvis.__main__:main"
 jarvis-eval = "jarvis.evaluation:main"
 [build-system]
-requires = ["setuptools>=84.1.0"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 [tool.setuptools.dynamic]
 version = {attr = "jarvis.__version__"}
