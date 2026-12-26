@@ -692,6 +692,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   Ctrl+Enter). Level, timer or project dots share one strip under him. The window: night-blue page, lighter cards, condensed
   Bahnschrift headings; from 900 px wide the city scene is a left column and Settings has a side list; one setting per row (`.rows`).
   `screens.css` is gone, all layout is in `app.css`. Checked in screenshots of a throw-away copy, not on the owner's desktop.
+- **Lighter at rest** (2026-12-26, 0.1.19; the owner: "check the cpu"): with the wake word off the microphone was still open all day, which kept
+  the laptop's audio driver (SNAPOS64 + audiodg) at ~10% of all CPU (1% with Spideyy closed). It now closes 60 s after its last use
+  (`LocalListener.mic_needed`, `MIC_LINGER`) and opens on the shortcut (~0.15 s; then without the 0.48 s before the key). After a question
+  asked unprompted ("Memory is nearly full...") only an answer counts (`Care.is_answer`): people talking nearby had started requests, which
+  loaded the 3.8 GB model while memory was full. The model is not preloaded at >= 93% memory either.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

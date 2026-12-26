@@ -179,6 +179,12 @@ class Care:
                 self.ask("task", f"Earlier I reminded you: {t['title']}. Did you do it?", ["Yes, done", "Remind me in an hour", "Not now"], t["id"])
                 return
 
+    def is_answer(self, text: str) -> bool:
+        """Whether speech heard after a question we asked unprompted answers it (or is an ordinary yes, no or stop)."""
+        from .app import AFFIRM, DENY, STOP
+
+        return any(p.match(text) for p in (YES, NOT_NOW, HOUR, STOP_ASKING, WHAT_CLOSE, CLOSE, AFFIRM, DENY, STOP))
+
     # -- the user's own words -----------------------------------------------------------------------------------------
     async def answer(self, text: str, message_id: str) -> str | None:
         """A reply when the words are for us, else None and the normal assistant takes them."""
@@ -266,10 +272,10 @@ class Care:
         self.noted, self.noted_at = ids, time.time()
 
     def hold_model(self) -> bool:
-        """True while a model given back for memory should not be loaded again ahead of need."""
+        """True while the model should not be loaded ahead of need: it was given back for memory, or memory is full now."""
         if self.unloaded and psutil.virtual_memory().available >= RELOAD_NEEDS:
             self.unloaded = False
-        return self.unloaded
+        return self.unloaded or psutil.virtual_memory().percent >= LOW_PERCENT
 
     def problem(self) -> str:
         """Why JARVIS may not be answering, in one line; empty when all is well."""

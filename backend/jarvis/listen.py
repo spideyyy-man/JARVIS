@@ -33,6 +33,7 @@ from .hands import DICTATION_IDLE, Hands, RISKY
 
 RATE = 16000
 WAKE_SKIP_FRAMES = 5  # 0.4 s after the wake word: the end of "Jarvis" and the chime are not the request
+MIC_LINGER = 60.0  # with the wake word off, the microphone closes this long after its last use (opening it takes ~0.15 s)
 PRE_ROLL_FRAMES = 6  # 0.48 s kept before a follow-up starts, so its first word is not cut off
 RETRY_BELOW = -0.6  # base.en less sure than this -> ask the bigger model too and keep the more confident text
 UNCLEAR_BELOW = -0.95  # still this unsure -> "didn't catch that" instead of acting on it. On the owner's real recordings
@@ -337,6 +338,7 @@ class LocalListener:
         self._pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="jarvis-stt")  # English decode, beside the language check
         self._ptt_held = self._ptt_tail = 0
         self.keep_samples = True
+        self._mic_until = 0.0
         self.wake_on = True  # False: no wake-word work at all; only the shortcut, the Talk button and follow-ups listen
         self._accurate = None
         self._accurate_lock = threading.Lock()
@@ -722,6 +724,14 @@ class LocalListener:
         return (not self.wake_on and self.state == "waiting" and self._enroll is None
                 and not self._ptt_start.is_set() and not self._listen_now.is_set())
 
+    def mic_needed(self) -> bool:
+        """False once nothing has needed the microphone for a while. An open one keeps the laptop's audio driver busy
+        (~10% of all CPU, measured 2026-12-26), even when every frame is thrown away."""
+        now = time.time()
+        if not self.asleep():
+            self._mic_until = now + MIC_LINGER
+        return now < self._mic_until
+
     def push_to_talk_start(self) -> None:
         """Begin a hold-to-talk capture; audio is submitted when the key is released."""
         self._ptt_active.set()
@@ -900,15 +910,24 @@ class LocalListener:
             except queue.Full:  # the processing thread is behind (CPU busy): drop audio rather than lag further
                 self.stats["dropped"] += 1
 
+        def open_mic():
+            try:
+                s = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME, callback=callback)
+                s.start()
+                return s
+            except Exception as e:  # noqa: BLE001 - no microphone, or it is blocked in Windows privacy settings
+                self._ptt_start.clear()  # a press that could not be heard must not start recording after the retry
+                self._listen_now.clear()
+                self.error = f"microphone unavailable: {e}"
+                self._set("error", error=self.error)
+                return None
+
         endpoint = Endpointer(end_silence=SPEECH_END_VAD if vad else 0.7)
         speaking = False
-        try:
-            stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME, callback=callback)
-            stream.start()
-        except Exception as e:  # noqa: BLE001 - no microphone, or it is blocked in Windows privacy settings
-            self.error = f"microphone unavailable: {e}"
-            self._set("error", error=self.error)
+        stream = open_mic()
+        if stream is None:
             return
+        self._mic_until = time.time() + MIC_LINGER
         self.error = ""
         self._set("waiting")
         self.retrain_if_due()  # calls saved during earlier runs count too
@@ -922,6 +941,20 @@ class LocalListener:
         seg_score, seg_quiet, quiet_run, seg_after_quiet, next_verify = 0.0, 0, 99, False, 0.0
         try:
             while not self._stop.is_set():
+                if not self.mic_needed():
+                    if stream is not None:
+                        stream.close()
+                        stream = None
+                        self.stats["level"] = 0.0
+                    self._stop.wait(0.05)
+                    continue
+                if stream is None:
+                    pre.clear()
+                    while not self._frames.empty():  # from before it was closed
+                        self._frames.get_nowait()
+                    stream = open_mic()
+                    if stream is None:
+                        return
                 try:
                     frame = self._frames.get(timeout=0.5)
                 except queue.Empty:
@@ -1176,8 +1209,9 @@ class LocalListener:
                 self.log("listener memory exhausted", error=f"{type(e).__name__}: {e}")
             self._set("error", error=self.error)
         finally:
-            stream.stop()
-            stream.close()
+            if stream is not None:
+                stream.stop()
+                stream.close()
 
     def transcribe(self, audio, language: str | None = None, prior: str | None = None) -> tuple[str, str, dict]:
         """(text, language, info) for float32 mono 16 kHz audio. Blocks until the speech model is loaded. `language`
@@ -1428,6 +1462,7 @@ class VoiceService:
         self.last_reply = ""  # for "say that again"
         self._late: dict[str, asyncio.Task] = {}  # long tasks still working, by conversation
         self._tasks_lock = threading.Lock()  # listener and event-loop threads both add/remove voice futures
+        self._asked = False  # the open answer window follows a question we asked unprompted
         self._follow_pending = False
         self._hushed: set[str] = set()  # conversations whose current reply the owner paused (stop_speaking)
         self.speaker = speaker  # made in start(): only the desktop app speaks out loud (never tests or the bare server)
@@ -1597,6 +1632,8 @@ class VoiceService:
     def _event(self, type_: str, data: dict) -> None:
         if type_ == "voice.wake":
             self._follow_pending = False
+            if data.get("trigger") != "follow-up":
+                self._asked = False  # called on purpose: whatever is said is a request
             # Barge-in must cancel the response coroutine as well as silence its current audio. Otherwise its
             # streaming follower can enqueue another sentence immediately after stop() (especially with the UI closed).
             with self._tasks_lock:
@@ -1616,7 +1653,9 @@ class VoiceService:
             self._enroll_event(data)
         if type_ == "voice.personal" and self.speaker:
             self._personal_event(data)
-        if type_ in ("voice.unclear", "voice.slow") and self.speaker:
+        if type_ == "voice.unclear" and self._asked:
+            self._asked = False  # background speech after our own question: no apology, no second window
+        elif type_ in ("voice.unclear", "voice.slow") and self.speaker:
             lang = data.get("language") if self.speaker.can_speak(data.get("language") or "") else "en"
             unclear, slow = SORRY.get(lang, SORRY["en"])
             if type_ == "voice.unclear":
@@ -1687,7 +1726,7 @@ class VoiceService:
     def listen_for_answer(self) -> None:
         """After a question asked unprompted has been said, hear the answer without the wake word."""
         if self.speaker and not self.speaker.idle():
-            self._follow_pending = True
+            self._follow_pending = self._asked = True
 
     def speaks(self, lang: str) -> bool:
         """True when this server will say the reply out loud (else the JARVIS window does, if it is open)."""
@@ -1738,6 +1777,12 @@ class VoiceService:
         from .speak import SentenceSplitter
         from .tools import desktop
 
+        asked, self._asked = self._asked, False
+        if asked and not self.app.care.is_answer(text):
+            # we spoke first, so this may be anyone in the room: it must not start a request (and load the model)
+            if self.listener:
+                self.listener.log("not an answer", text=text[:80])
+            return {"text": "", "ignored": True}
         refusal = self._refuse_voice(text, info or {})
         if refusal:
             if self.listener:

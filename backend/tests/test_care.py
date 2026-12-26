@@ -44,3 +44,30 @@ def test_follows_up_a_reminder_once(jarvis):
     assert jarvis.db.one("SELECT status FROM dev_tasks WHERE id='t1'")["status"] == "done"
     jarvis.care._follow_up()
     assert jarvis.care.offer is None
+
+
+def test_talk_nearby_after_our_own_question_is_not_a_request(jarvis, monkeypatch):
+    chats = []
+
+    async def chat(text, *a, **k):
+        chats.append(text)
+        return {"text": "Okay.", "conversation_id": "c1"}
+
+    monkeypatch.setattr(jarvis, "chat", chat)
+    voice = jarvis.voice
+    voice._asked = True
+    assert run(voice.handle("அது வந்து", "ta")).get("ignored") and chats == []
+    voice._asked = True
+    run(voice.handle("close chrome", "en"))
+    voice._asked = True
+    voice._event("voice.wake", {"trigger": "push-to-talk"})  # called on purpose: anything goes
+    run(voice.handle("what time is it", "en"))
+    assert chats == ["close chrome", "what time is it"]
+
+
+def test_the_model_is_not_loaded_ahead_while_memory_is_full(jarvis, monkeypatch):
+    from types import SimpleNamespace
+
+    for percent, held in ((96.0, True), (60.0, False)):
+        monkeypatch.setattr(care.psutil, "virtual_memory", lambda p=percent: SimpleNamespace(percent=p, available=8e9))
+        assert jarvis.care.hold_model() is held

@@ -100,3 +100,20 @@ def test_wake_word_off_does_no_listening_until_asked(tmp_path):
     assert listener.asleep()
     listener.push_to_talk_start()
     assert not listener.asleep()
+
+
+def test_the_microphone_closes_when_nothing_needs_it(tmp_path, monkeypatch):
+    from jarvis import listen
+
+    now = [1000.0]
+    monkeypatch.setattr(listen.time, "time", lambda: now[0])
+    listener = listen.LocalListener(tmp_path, lambda *a: None, lambda *a: None)
+    listener.state = "waiting"
+    now[0] += 3600
+    assert listener.mic_needed()  # wake word on: always
+    listener.wake_on = False
+    assert listener.mic_needed()  # just used: stays open for the next request
+    now[0] += listen.MIC_LINGER + 1
+    assert not listener.mic_needed()
+    listener.push_to_talk_start()
+    assert listener.mic_needed()
