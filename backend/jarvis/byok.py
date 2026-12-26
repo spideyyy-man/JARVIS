@@ -178,7 +178,7 @@ def note(app, provider, seconds: float, error: Exception | None) -> None:
         u.update(day=today, n=0)
     if error is None:
         u["n"], u["problem"] = u["n"] + 1, ""
-        u["ms"] = round(seconds * 1000 if not u.get("ms") else 0.7 * u["ms"] + 300 * seconds)
+        u["ms"] = max(1, round(seconds * 1000 if not u.get("ms") else 0.7 * u["ms"] + 300 * seconds))  # 0 would read as "not measured"
     else:
         u["problem"] = PROBLEMS.get(getattr(error, "status", 0), "It did not answer.")
     app.db.set_setting("byok_use", use)

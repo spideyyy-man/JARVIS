@@ -155,6 +155,8 @@ def test_a_used_up_limit_moves_on_at_once_and_rests(jarvis, vault):
         return server(request)
 
     chain_of(jarvis, vault, net, "groq", "google")
+    byok.note(jarvis, jarvis.llm.providers[1], 0.0, None)
+    assert all(u["ms"] >= 1 for u in jarvis.db.get_setting("byok_use").values())  # an instant answer still counts as measured
     byok.choose(jarvis, mode="cloud")
     run(jarvis.switch_model())
     jarvis.llm.on_event = lambda t, **d: (events.append(d), jarvis._llm_event(t, **d))
