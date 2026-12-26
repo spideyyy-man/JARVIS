@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cpu, FolderLock, History, Mic, ScrollText, ShieldCheck, ShieldQuestion, Zap } from "lucide-react";
+import { Cpu, FolderLock, History, Mic, ScrollText, ShieldCheck, ShieldQuestion, SlidersHorizontal, Zap } from "lucide-react";
 import { api } from "../api";
 import type { DoctorResult, VoiceSettings } from "../api";
 import { errText, useApi, useStore, voice as voiceEngine } from "../store";
@@ -22,7 +22,7 @@ function useVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-const TABS = [["voice", "Voice"], ["model", "Model"], ["permissions", "Permissions"], ["activity", "Activity"], ["more", "More"]] as const;
+const TABS = [["voice", "Voice", Mic], ["model", "Model", Cpu], ["permissions", "Permissions", ShieldCheck], ["activity", "Activity", History], ["more", "More", SlidersHorizontal]] as const;
 
 export function SettingsScreen() {
   const rev = useStore((s) => s.rev.approval + s.rev.tool);
@@ -78,81 +78,91 @@ export function SettingsScreen() {
     <>
       <ScreenHead title="Settings" sub="Spideyy reads on its own, and asks before it changes anything." />
       <div className="tabs" role="tablist" aria-label="Settings sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`tab-${id}`}>{label}</button>
+        {TABS.map(([id, label, Icon]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`tab-${id}`}><Icon size={17} aria-hidden="true" />{label}</button>
         ))}
       </div>
       {err && <div className="banner error-text" role="alert" data-testid="settings-error">{err}</div>}
       {saved && <div className="note note-success" role="status" data-testid="settings-saved">{saved}</div>}
-      <div className="grid settings">
+      <div className="settings">
         {tab === "voice" && <>
-          <Panel title="Voice" icon={<Mic size={14} />} testid="voice-settings">
-            {s && (
-              <div className="col" style={{ gap: 10 }}>
-                {s.voice_local && !s.voice_local.unavailable && (
-                  <label className="field"><span>Listen with</span>
-                    <select className="select" value={s.voice.engine ?? "local"} onChange={(e) => voice({ engine: e.target.value as VoiceSettings["engine"] })} data-testid="voice-engine">
-                      <option value="local">Spideyy on this computer (works offline)</option>
-                      <option value="browser">The browser (needs internet)</option>
-                    </select>
-                  </label>
-                )}
-                <form className="row" onSubmit={(e) => { e.preventDefault(); if (wake?.trim()) voice({ wake_word: wake.trim().toLowerCase() }); }}>
-                  <label className="field grow"><span>Wake word</span><input className="input" value={wake ?? s.voice.wake_word} onChange={(e) => setWake(e.target.value)} data-testid="wake-word" /></label>
-                  <button type="submit" className="btn" disabled={!wake?.trim() || wake.trim().toLowerCase() === s.voice.wake_word} data-testid="wake-save">Save</button>
-                </form>
-                <label className="field"><span>Speech language (what you speak to Spideyy in)</span>
-                  <select className="select" value={s.voice.language ?? ""} onChange={(e) => voice({ language: e.target.value })} data-testid="voice-language">
-                    {SPEECH_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}{l.code ? ` (${l.code})` : ""}</option>)}
+          {s && <>
+          <Panel title="Listening" testid="voice-settings">
+            <div className="rows">
+              {s.voice_local && !s.voice_local.unavailable && (
+                <label className="field"><span>Listen with</span>
+                  <select className="select" value={s.voice.engine ?? "local"} onChange={(e) => voice({ engine: e.target.value as VoiceSettings["engine"] })} data-testid="voice-engine">
+                    <option value="local">This computer (works offline)</option>
+                    <option value="browser">The browser (needs internet)</option>
                   </select>
                 </label>
-                {s.voice.language && s.voice.language !== "auto" && !s.voice.language.startsWith("en") && (
-                  <p className="soft" data-testid="voice-language-note">
-                    Say “Spideyy” as usual - it is also recognised when written in this language's script. Spideyy replies in the
-                    language you use, but its local model is small: expect more mistakes than in English, and simple commands
-                    like “volume up” work best in English. With no voice chosen below, one that speaks this language is used if Edge has it.
-                  </p>
-                )}
-                <label className="field"><span>Browser voice</span>
-                  <select className="select" value={s.voice.voice_name} onChange={(e) => voice({ voice_name: e.target.value })} data-testid="voice-name">
-                    <option value="">Browser default</option>
-                    {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
-                  </select>
-                </label>
-                <label className="field"><span>Speaking rate · {s.voice.rate.toFixed(2)}×</span>
-                  <input type="range" min={0.6} max={1.6} step={0.05} defaultValue={s.voice.rate} onMouseUp={(e) => voice({ rate: Number(e.currentTarget.value) })} onKeyUp={(e) => voice({ rate: Number(e.currentTarget.value) })} aria-label="Speaking rate" />
-                </label>
-                <label className="field"><span>Tamil voice (used by the offline listener)</span>
-                  <select className="select" value={s.voice.tamil_voice ?? "female"} onChange={(e) => voice({ tamil_voice: e.target.value as VoiceSettings["tamil_voice"] })} data-testid="tamil-voice">
-                    <option value="female">Female</option>
-                    <option value="male">Male (Kuyil)</option>
-                    <option value="mms">Older voice (slower)</option>
-                  </select>
-                </label>
-                <div className="row between"><span>Speak replies aloud</span><Switch checked={s.voice.speak_replies} label="Speak replies aloud" onChange={(v) => voice({ speak_replies: v })} /></div>
-                <div className="row between"><span>Listen for the wake word (off saves CPU; hold Ctrl+Enter to talk)</span><Switch checked={!!s.voice.wake_on_start} label="Wake word on startup" onChange={(v) => voice({ wake_on_start: v })} /></div>
-                <label className="field"><span>Daily spoken briefing at (HH:MM, empty = off)</span>
-                  <input className="input num" defaultValue={s.proactive.briefing_time} placeholder="08:30" data-testid="briefing-time"
-                    onBlur={(e) => { if (e.target.value.trim() !== s.proactive.briefing_time) void put({ proactive: { briefing_time: e.target.value.trim() } }, "Briefing time saved."); }} />
-                </label>
-                <div className="row between"><span>Continuous conversation</span><Switch checked={s.voice.continuous} label="Continuous conversation" onChange={(v) => voice({ continuous: v })} /></div>
-                <label className="field"><span>Whose voice Spideyy obeys (needs "Learn my voice" first)</span>
-                  <select className="select" value={s.voice.owner_voice ?? "watch"} onChange={(e) => voice({ owner_voice: e.target.value as VoiceSettings["owner_voice"] })} data-testid="owner-voice">
-                    <option value="watch">Anyone - only record how sure it is that it's you</option>
-                    <option value="approvals">Only I can approve actions by voice</option>
-                    <option value="always">Ignore everyone but me ("stop" still works)</option>
-                  </select>
-                </label>
-                <div className="row between" data-testid="learn-voice">
-                  <span className="soft">Teach Spideyy your voice: say “Spideyy” 10 times after the beeps, so it answers your call at once.</span>
-                  <button type="button" className="btn" data-testid="learn-voice-btn"
-                    onClick={async () => { setErr(""); try { const r = await api.voiceEnroll(); setSaved(r.message); } catch (e) { setErr(errText(e)); } }}>
-                    Learn my voice
-                  </button>
+              )}
+              <label className="field"><span>Language you speak</span>
+                <select className="select" value={s.voice.language ?? ""} onChange={(e) => voice({ language: e.target.value })} data-testid="voice-language">
+                  {SPEECH_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                </select>
+              </label>
+              {s.voice.language && s.voice.language !== "auto" && !s.voice.language.startsWith("en") && (
+                <p className="soft" data-testid="voice-language-note">
+                  Say “Spideyy” as usual. Spideyy replies in the language you use, but its local model is small: expect more
+                  mistakes than in English, and simple commands like “volume up” work best in English.
+                </p>
+              )}
+              <div className="row between"><span>Wake up when called<small>Off saves power. You can always hold Ctrl+Enter to talk.</small></span><Switch checked={!!s.voice.wake_on_start} label="Wake word on startup" onChange={(v) => voice({ wake_on_start: v })} /></div>
+              <form className="field" onSubmit={(e) => { e.preventDefault(); if (wake?.trim()) voice({ wake_word: wake.trim().toLowerCase() }); }}>
+                <span>Name it answers to</span>
+                <div className="row">
+                  <input className="input" aria-label="Wake word" value={wake ?? s.voice.wake_word} onChange={(e) => setWake(e.target.value)} data-testid="wake-word" />
+                  {!!wake?.trim() && wake.trim().toLowerCase() !== s.voice.wake_word && <button type="submit" className="btn primary" data-testid="wake-save">Save</button>}
                 </div>
-              </div>
-            )}
+              </form>
+              <div className="row between"><span>Keep the conversation going<small>Listens again after each reply, without its name.</small></span><Switch checked={s.voice.continuous} label="Continuous conversation" onChange={(v) => voice({ continuous: v })} /></div>
+            </div>
           </Panel>
+          <Panel title="Speaking">
+            <div className="rows">
+              <div className="row between"><span>Speak replies aloud</span><Switch checked={s.voice.speak_replies} label="Speak replies aloud" onChange={(v) => voice({ speak_replies: v })} /></div>
+              <label className="field"><span>Speed, {s.voice.rate.toFixed(2)}×</span>
+                <input type="range" min={0.6} max={1.6} step={0.05} defaultValue={s.voice.rate} onMouseUp={(e) => voice({ rate: Number(e.currentTarget.value) })} onKeyUp={(e) => voice({ rate: Number(e.currentTarget.value) })} aria-label="Speaking rate" />
+              </label>
+              <label className="field"><span>Tamil voice</span>
+                <select className="select" value={s.voice.tamil_voice ?? "female"} onChange={(e) => voice({ tamil_voice: e.target.value as VoiceSettings["tamil_voice"] })} data-testid="tamil-voice">
+                  <option value="female">Female</option>
+                  <option value="male">Male (Kuyil)</option>
+                  <option value="mms">Older voice (slower)</option>
+                </select>
+              </label>
+              <label className="field"><span>Browser voice<small>Used only when the browser does the talking.</small></span>
+                <select className="select" value={s.voice.voice_name} onChange={(e) => voice({ voice_name: e.target.value })} data-testid="voice-name">
+                  <option value="">Browser default</option>
+                  {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+                </select>
+              </label>
+              <label className="field"><span>Daily briefing<small>A time such as 08:30. Empty means off.</small></span>
+                <input className="input" defaultValue={s.proactive.briefing_time} placeholder="Off" data-testid="briefing-time"
+                  onBlur={(e) => { if (e.target.value.trim() !== s.proactive.briefing_time) void put({ proactive: { briefing_time: e.target.value.trim() } }, "Briefing time saved."); }} />
+              </label>
+            </div>
+          </Panel>
+          <Panel title="Your voice">
+            <div className="rows">
+              <div className="row between" data-testid="learn-voice">
+                <span>Teach Spideyy your voice<small>Say “Spideyy” 10 times after the beeps, so it answers your call at once.</small></span>
+                <button type="button" className="btn" data-testid="learn-voice-btn"
+                  onClick={async () => { setErr(""); try { const r = await api.voiceEnroll(); setSaved(r.message); } catch (e) { setErr(errText(e)); } }}>
+                  Learn my voice
+                </button>
+              </div>
+              <label className="field"><span>Who it obeys<small>Teach it your voice first.</small></span>
+                <select className="select" value={s.voice.owner_voice ?? "watch"} onChange={(e) => voice({ owner_voice: e.target.value as VoiceSettings["owner_voice"] })} data-testid="owner-voice">
+                  <option value="watch">Anyone</option>
+                  <option value="approvals">Only I can approve by voice</option>
+                  <option value="always">Only me (“stop” works for all)</option>
+                </select>
+              </label>
+            </div>
+          </Panel>
+          </>}
         </>}
         {tab === "model" && <>
           <Panel title="Language model" icon={<Cpu size={14} />} testid="llm-settings">

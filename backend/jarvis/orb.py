@@ -1,10 +1,11 @@
 """The floating icon: Spideyy, a small 3D spider-hero who acts out what the assistant is doing.
 
-The owner asked for him (2026-12-25) in place of the abstract marks, lean and in a red and blue suit: perched and looking around while waiting, a wave under
-the pointer, a hand behind the ear while listening, upside down on a thread while thinking, shooting webs while working,
-talking with his hands, hopping with both arms up when an action needs a yes, slumped on an error, grey when off.
+The owner asked for him (2026-12-25), lean, in a red and blue suit, and small (2026-12-26). At rest only his mask shows; after three
+seconds his body grows out of it, he looks around, and he folds back into the mask - always in the same space. Under the pointer his
+spider-sense goes off in front of a warp. A hand behind the ear while listening, chin in hand while thinking, shooting webs while
+working, talking with his hands, hopping with both arms up when an action needs a yes, slumped on an error, a grey mask when off.
 He is modelled and animated in Blender (art/spideyy.py) and played here as finished frames (assets/spideyy), so no 3D runs
-on the owner's laptop. Beside him: the microphone's level while hearing, or one dot per project AIs are working on.
+on the owner's laptop. The strip under him: how loud he hears you, else the soonest timer, else a dot per project AIs are working on.
 
 `render(state)` is pure (unit-tested); `LayeredWindow` only presents a finished frame.
 """
@@ -17,10 +18,11 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-SIZE = 120  # window size in px; perched, he fills about 70 of them
+SIZE = 64  # window size in px
+ART = 56  # his own box in it; the strip under him takes the rest
 SS = 3  # supersampling of what is drawn around him
 ASSETS = Path(__file__).parent / "assets" / "spideyy"
-FPS = {"idle": 15, "hover": 15, "listen": 15, "think": 12, "work": 16, "talk": 15, "alert": 14, "oops": 12}
+FPS = {"face": 12, "grow": 24, "idle": 15, "hover": 15, "listen": 15, "think": 12, "work": 16, "talk": 15, "alert": 14, "oops": 12}
 ACTS = {"recording": "listen", "listening": "listen", "following": "listen", "transcribing": "think", "thinking": "think",
         "executing": "work", "speaking": "talk", "error": "oops"}  # everything else: idle
 
@@ -29,6 +31,7 @@ AMBER = (245, 158, 11)
 COLORS = {**dict.fromkeys(("idle", "waiting", "listening", "recording", "transcribing", "thinking", "executing", "speaking",
                            "following"), RED),  # following = conversation mode (no wake word needed)
           "error": (248, 113, 113), "offline": (120, 113, 115), "loading": (160, 150, 152)}
+FACE_S, PERCH_S = 3.0, 6.4  # at rest: only the mask, then the whole body (two rounds of "idle")
 POP_S = 0.22  # a new act starts with a small spring
 
 
@@ -38,7 +41,7 @@ class OrbState:
     t: float = 0.0  # seconds, for animation
     start: float = 0.0  # t when the current act began
     approval: bool = False
-    timer: float | None = None  # fraction of the soonest timer still to go: a bar under him that shrinks as it runs down
+    timer: float | None = None  # fraction of the soonest timer still to go: a bar under him that shrinks
     # projects with AIs working on them, as ((r, g, b), total AIs, working AIs)
     projects: tuple = ()
     level: float | None = None  # microphone loudness 0..1 while hearing
@@ -59,29 +62,42 @@ def frames(clip: str, grey: bool = False) -> list[Image.Image]:
     cell = strip.height
     out = []
     for i in range(strip.width // cell):
-        f = strip.crop((i * cell, 0, (i + 1) * cell, cell)).resize((SIZE, SIZE), Image.LANCZOS)
+        f = strip.crop((i * cell, 0, (i + 1) * cell, cell)).resize((ART, ART), Image.LANCZOS)
         if grey:
             a = f.getchannel("A")
             f = f.convert("L").convert("RGBA")
             f.putalpha(a.point(lambda v: v * 7 // 10))
         # An almost invisible body around him takes the clicks that fall between his arms and legs
-        body = Image.new("L", (SIZE, SIZE), 0)
+        body = Image.new("L", (ART, ART), 0)
         ImageDraw.Draw(body).ellipse(f.getchannel("A").point(lambda v: 255 * (v > 40)).getbbox(), fill=2)
         f.putalpha(ImageChops.lighter(f.getchannel("A"), body))
         out.append(f)
     return out
 
 
+def resting(age: float) -> tuple[str, int]:
+    """(clip, frame) while nothing is going on: mask, the body grows out, a look around, back into the mask."""
+    grow_s = 24 / FPS["grow"]
+    t = age % (FACE_S + PERCH_S + 2 * grow_s)
+    for clip, lasts in (("face", FACE_S), ("grow", grow_s), ("idle", PERCH_S)):
+        if t < lasts:
+            return clip, int(t * FPS[clip])
+        t -= lasts
+    return "grow", max(0, 23 - int(t * FPS["grow"]))
+
+
 def render(o: OrbState) -> Image.Image:
     """One frame (RGBA, SIZE x SIZE) for the given state and time."""
     clip, age = act(o), max(0.0, o.t - o.start)
-    reel = frames(clip, o.state in ("offline", "loading") and not o.approval)
-    img = reel[int(age * FPS[clip]) % len(reel)].copy()
+    grey = o.state in ("offline", "loading") and not o.approval
+    playing, n = ("face", 0) if grey else resting(age) if clip == "idle" else (clip, int(age * FPS[clip]))
+    reel = frames(playing, grey)
+    him = reel[n % len(reel)]
     if age < POP_S:
-        k = 1 - 0.16 * math.cos(age / POP_S * math.pi * 0.75) * (1 - age / POP_S)
-        n = round(SIZE * k)
-        small, img = img.resize((n, n), Image.BILINEAR), Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-        img.paste(small, ((SIZE - n) // 2, SIZE - n))
+        k = round(ART * (1 - 0.16 * math.cos(age / POP_S * math.pi * 0.75) * (1 - age / POP_S)))
+        him = him.resize((k, k), Image.BILINEAR)
+    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    img.paste(him, ((SIZE - him.width) // 2, max(0, ART - him.height)))
     hearing = o.level is not None and clip == "listen"
     projects = o.projects[:6] if o.state in ("waiting", "idle") and not o.approval else ()
     if not (hearing or projects or o.approval or o.timer is not None):
@@ -92,20 +108,17 @@ def render(o: OrbState) -> Image.Image:
     def dot(x, y, r, fill):
         d.ellipse([v * SS for v in (x - r, y - r, x + r, y + r)], fill=(*fill, 255), outline=(*INK, 255), width=SS)
 
-    if o.timer is not None:  # countdown: the ledge he sits on shrinks as it runs down
-        d.rounded_rectangle([v * SS for v in (22, SIZE - 6, SIZE - 22, SIZE - 1)], 2.5 * SS, fill=(*BLUE, 235), outline=(*INK, 255), width=SS)
-        d.rounded_rectangle([v * SS for v in (23, SIZE - 5, 27 + (SIZE - 50) * max(0.0, min(1.0, o.timer)), SIZE - 2)], 1.5 * SS, fill=(*RED, 255))
-    if hearing:  # how loud he hears you
-        top = 108 - 52 * min(1.0, o.level)
-        d.rounded_rectangle([v * SS for v in (9, 54, 15, 110)], 3 * SS, fill=(*BLUE, 235), outline=(*INK, 255), width=SS)
-        d.rounded_rectangle([v * SS for v in (10.5, min(top, 105), 13.5, 108.5)], 1.5 * SS, fill=(*RED, 255))
-    for i, (rgb, _total, working) in enumerate(projects):
-        y = 80 + (i - (len(projects) - 1) / 2) * 11
-        dot(18, y, 3.6 + (1.0 * abs(math.sin(o.t * 2.4 + i)) if working else 0), rgb)
+    share = min(1.0, o.level) if hearing else o.timer
+    if share is not None:
+        d.rounded_rectangle([v * SS for v in (8, SIZE - 7, SIZE - 8, SIZE - 1)], 3 * SS, fill=(*BLUE, 235), outline=(*INK, 255), width=SS)
+        d.rounded_rectangle([v * SS for v in (9, SIZE - 6, 13 + (SIZE - 22) * max(0.0, min(1.0, share)), SIZE - 2)], 2 * SS, fill=(*RED, 255))
+    else:
+        for i, (rgb, _total, working) in enumerate(projects):
+            dot(SIZE / 2 + (i - (len(projects) - 1) / 2) * 8, SIZE - 4, 2.6 + (0.8 * abs(math.sin(o.t * 2.4 + i)) if working else 0), rgb)
     if o.approval:  # something needs the owner
-        dot(108, 11, 8 + math.sin(o.t * 5), AMBER)
-        d.rounded_rectangle([v * SS for v in (107, 6, 109, 12)], SS, fill=(*INK, 255))
-        d.ellipse([v * SS for v in (106.8, 13.6, 109.2, 16)], fill=(*INK, 255))
+        dot(SIZE - 8, 8, 6.4 + 0.6 * math.sin(o.t * 5), AMBER)
+        d.rounded_rectangle([v * SS for v in (SIZE - 8.9, 4.2, SIZE - 7.1, 8.8)], SS, fill=(*INK, 255))
+        d.ellipse([v * SS for v in (SIZE - 9, 9.8, SIZE - 7, 11.8)], fill=(*INK, 255))
     img.alpha_composite(layer.resize((SIZE, SIZE), Image.LANCZOS))
     return img
 

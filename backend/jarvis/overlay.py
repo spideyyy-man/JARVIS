@@ -2,9 +2,9 @@
 
     python -m jarvis.overlay [--parent PID]      (the desktop app starts it; it exits when that process ends)
 
-He acts out the state (orb.py): perched, waving, listening, thinking upside down, shooting webs, talking; an amber badge
-when an action waits for approval. Coloured dots beside him are the projects.
-- Click: talk (no wake word needed); click while it is speaking: stop. Right-click: a menu.
+He acts out the state (orb.py): a mask whose body grows out, spider-sense under the pointer, chin in hand while thinking; an
+amber badge when an action waits for approval. Coloured dots under him are the projects.
+- Click: opens the window. Right-click: a menu (talk, stop talking, sound). Talk is also on the card and on Ctrl+Enter.
 - While it listens, thinks or speaks, a caption beside it shows the words. Failures show there too.
 - Hover: a compact panel that fades in - one status line, the projects AI agents are working
   on (one dot per AI: filled working, hollow idle), the last request and reply, a "Last 5" drop-down, a command box,
@@ -40,8 +40,8 @@ BAR_W = 250
 CAPTION_W = 260
 CAPTION_STATES = ("recording", "listening", "following", "transcribing", "thinking", "executing", "speaking", "error")
 KEY = "#010203"  # transparent colour around the capsule
-BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#14245f", "#223a92", "#e3ebff", "#a9bbf0", "#4a67c7", "#d4121f", "#ffc04d"
-ON_ACCENT, BUTTON = "#ffe9e4", "#2a45a6"  # his suit: blue cloth, red where it matters
+BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#0e173f", "#17245c", "#e6edff", "#a7b6ee", "#465fc0", "#d4121f", "#ffc04d"
+ON_ACCENT, BUTTON = "#ffe9e4", "#203178"  # the window's colours (theme.css)
 COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # red; paler on an error, grey when off (see orb.COLORS)
 LABELS = {"idle": "Ready", "waiting": "Say “Spideyy”", "recording": "Listening…", "transcribing": "Understanding…",
           "thinking": "Thinking…", "executing": "Working…", "speaking": "Speaking", "error": "Something went wrong", "offline": "Not running",
@@ -277,7 +277,7 @@ class Overlay:
     def _drag(self, e):
         sx, sy, wx, wy = self._drag_start
         dx, dy = e.x_root - sx, e.y_root - sy
-        if abs(dx) + abs(dy) > 3:
+        if self._moved or abs(dx) + abs(dy) > 6:  # a shaky click is still a click
             self._moved = True
             self.root.geometry(f"+{wx + dx}+{wy + dy}")
             self._place_panel()
@@ -291,15 +291,10 @@ class Overlay:
                 self.pos_file.write_text(json.dumps({"x": x, "y": y}))
             except OSError:
                 pass
-        else:  # a click is the main action: talk, or stop it talking (the card opens on hover)
+        else:  # a click opens the app (the owner asked for it; the card opens on hover)
             self._hide_panel()
             self.hover_since = None
-            if self._speaking():
-                self._pause()
-            elif self.data:
-                self._talk()
-            else:
-                self._open_window()
+            self._open_window()
 
     def _speaking(self) -> bool:
         return self._state() == "speaking" or bool(((self.data or {}).get("voice") or {}).get("talking"))
@@ -451,13 +446,13 @@ class Overlay:
         self._place_panel()
 
     def _on_orb(self) -> bool:
-        """The pointer is over him, not just the square window around him."""
+        """The pointer is over his window (he fills it)."""
         try:
             px, py = self.root.winfo_pointerxy()
             cx, cy = self.root.winfo_rootx() + ORB / 2, self.root.winfo_rooty() + ORB / 2
         except tk.TclError:
             return False
-        return abs(px - cx) <= 40 and -22 <= py - cy <= 58  # perched, he sits in the lower part
+        return abs(px - cx) <= ORB // 2 and abs(py - cy) <= ORB // 2
 
     def _show_panel(self):
         self.outside_since = None
@@ -815,7 +810,7 @@ class Overlay:
         self._set_text("you", self.you, "You: " + elide(ex.get("request") or "-", 80))
         self._set_text("reply", self.reply, elide(ex.get("reply") or "-", 360))
         talking = state == "speaking" or bool((d.get("voice") or {}).get("talking"))
-        self.pause_btn.set_fg(FG if talking else "#6f86cf")  # lit only while there is something to pause
+        self.pause_btn.set_fg(FG if talking else "#5f74c4")  # lit only while there is something to pause
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()
@@ -935,7 +930,7 @@ def keep_on_screen(x: int, y: int, area: tuple[int, int, int, int]) -> tuple[int
     """He stays wholly inside the work area (the transparent margin may hang over). A saved position had left
     half of the icon off the right edge, where it could not be hovered or clicked."""
     ax, ay, aw, ah = area
-    return max(ax - 6, min(x, ax + aw - ORB + 6)), max(ay, min(y, ay + ah - ORB))
+    return max(ax - 4, min(x, ax + aw - ORB + 4)), max(ay, min(y, ay + ah - ORB))
 
 
 def caption_for(state: str, data: dict) -> tuple[str, str]:

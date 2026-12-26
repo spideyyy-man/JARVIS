@@ -42,15 +42,18 @@ export function Memory() {
 
   return (
     <div className="memory-page">
-      <h1>What I remember</h1>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void save(); }}>
+      <header>
+        <h1>What I remember</h1>
+        <p className="soft">Kept on this computer. Change or forget anything.</p>
+      </header>
+      <form className="asst-composer" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void save(); }}>
         <input className="input grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Something I should remember" aria-label={editing ? "Correct this" : "New memory"} data-testid="memory-input" />
-        <button type="submit" className="btn primary" disabled={!text.trim()} data-testid="memory-add">{editing ? "Save change" : "Save"}</button>
+        <button type="submit" className="btn primary" disabled={!text.trim()} data-testid="memory-add">{editing ? "Save change" : "Remember"}</button>
         {editing && <button type="button" className="btn ghost" onClick={() => { setEditing(""); setText(""); }}>Cancel</button>}
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
       {waiting.length > 0 && (
-        <div className="list">
+        <div className="card list">
           <h2>Should I remember these?</h2>
           {waiting.map((p) => (
             <div key={p.id} className="list-item" data-testid="memory-proposal">
@@ -62,8 +65,8 @@ export function Memory() {
         </div>
       )}
       <Loading error={memory.error} loading={memory.loading} empty={!memory.data} />
-      {memory.data?.length === 0 && <div className="empty">Nothing yet. Tell me something about yourself, or type it above.</div>}
-      <div className="list">
+      {memory.data?.length === 0 && <div className="card soft">Nothing yet. Tell me something about yourself, or type it above.</div>}
+      {(memory.data?.length ?? 0) > 0 && <div className="card list">
         {(memory.data ?? []).map((m) => (
           <div key={m.id} className="list-item" data-testid="memory-item">
             <span className="grow" style={{ overflowWrap: "anywhere" }}>{m.content}</span>
@@ -71,7 +74,7 @@ export function Memory() {
             <button type="button" className="btn icon ghost sm" aria-label={`Forget: ${m.content}`} onClick={() => void api.deleteMemory(m.id).then(memory.reload)}><Trash2 size={13} /></button>
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

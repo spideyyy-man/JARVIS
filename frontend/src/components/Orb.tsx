@@ -3,7 +3,6 @@ import type { AssistantState } from "../api";
 
 interface Props {
   state: AssistantState;
-  size?: "sm" | "lg";
   /** An action waits for the owner's yes. */
   needsYou?: boolean;
   /** Optional live amplitude source (0..1) for speaking/listening. */
@@ -15,7 +14,7 @@ const CLIPS = { idle: [48, 15], hover: [24, 15], listen: [24, 15], think: [40, 1
 const ACTS: Record<AssistantState, keyof typeof CLIPS> = { idle: "idle", listening: "listen", thinking: "think", executing: "work", speaking: "talk", error: "oops" };
 
 /** Spideyy: a 3D character, played as finished frames, whose act shows the state. */
-export function Orb({ state, size = "sm", needsYou, level }: Props) {
+export function Orb({ state, needsYou, level }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
   useEffect(() => {
@@ -46,7 +45,7 @@ export function Orb({ state, size = "sm", needsYou, level }: Props) {
   }, [clip]);
   const [n, fps] = CLIPS[shown];
   return (
-    <div ref={ref} className={`orb orb-${size}`} data-state={state} role="img" aria-label={`Spideyy is ${needsYou ? "waiting for you" : state}`}
+    <div ref={ref} className="orb" data-state={state} role="img" aria-label={`Spideyy is ${needsYou ? "waiting for you" : state}`}
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <i key={shown} style={{ backgroundImage: `url(/spideyy/${shown}.webp)`, backgroundSize: `${n * 100}% 100%`, animation: `play ${n / fps}s steps(${n}, jump-none) infinite` }} />
     </div>

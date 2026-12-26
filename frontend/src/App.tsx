@@ -23,7 +23,7 @@ function LockedGate() {
           if (token.trim()) location.href = `/api/auth?token=${encodeURIComponent(token.trim())}&next=/`;
         }}
       >
-        <Orb state="idle" size="lg" />
+        <Orb state="idle" />
         <h1><Lock size={18} aria-hidden="true" /> Spideyy is locked</h1>
         <p className="soft">This browser is not authorised. Enter the access token printed when Spideyy started. It is exchanged for a secure cookie and never stored by this page.</p>
         <label className="field">
@@ -107,7 +107,7 @@ export function App() {
   if (auth === "unknown") {
     return (
       <main className="gate" data-testid="booting">
-        <div className="gate-card"><Orb state="thinking" size="lg" /><p className="soft">Connecting to Spideyy…</p></div>
+        <div className="gate-card"><Orb state="thinking" /><p className="soft">Connecting to Spideyy…</p></div>
       </main>
     );
   }

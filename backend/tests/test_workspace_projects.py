@@ -156,19 +156,21 @@ def test_the_hover_panel_lists_projects_with_a_dot_per_ai():
 
 
 def test_spideyy_acts_out_the_state_and_takes_clicks():
-    from jarvis.orb import ACTS, FPS, SIZE, OrbState, act, frames, render
+    from jarvis.orb import ACTS, FACE_S, FPS, SIZE, OrbState, act, frames, render, resting
 
     for clip in FPS:
         assert len(frames(clip)) >= 20, clip  # every clip ships with the package
     seen = {s: render(OrbState(state=s, t=1.0)).tobytes() for s in ("waiting", *ACTS, "offline")}
     assert len(set(seen.values())) == 1 + len(set(ACTS.values())) + 1  # one look per act, and grey when off
     img = render(OrbState(state="waiting", t=1.0))
-    assert all(img.getpixel((x, y))[3] > 0 for x in range(48, 73, 8) for y in range(64, 105, 8))  # no click falls through
+    assert all(img.getpixel((x, y))[3] > 0 for x in range(24, 41, 8) for y in range(12, 45, 8))  # no click falls through
+    assert [resting(t)[0] for t in (0, FACE_S - 0.1, FACE_S + 0.1, FACE_S + 1.1, FACE_S + 7.5)] == ["face", "face", "grow", "idle", "grow"]
+    assert resting(FACE_S + 0.05)[1] < resting(FACE_S + 0.9)[1] and resting(FACE_S + 7.5)[1] > resting(FACE_S + 8.3)[1]  # out, then back in
     assert img.size == (SIZE, SIZE) and img.getpixel((0, 0))[3] == 0
     assert act(OrbState(hover=True)) == "hover" and act(OrbState(state="thinking", hover=True)) == "think"
     assert act(OrbState(state="thinking", approval=True)) == "alert"  # needing a yes comes first
     assert render(OrbState(state="thinking", t=1.0)).tobytes() != render(OrbState(state="thinking", t=1.2)).tobytes()
-    quiet, loud = (render(OrbState(state="listening", t=1.0, level=v)).getpixel((12, 66)) for v in (0.0, 1.0))
+    quiet, loud = (render(OrbState(state="listening", t=1.0, level=v)).getpixel((40, SIZE - 4)) for v in (0.0, 1.0))
     assert quiet[2] > quiet[0] and loud[0] > 180 and loud[1] < 90  # the red meter follows the microphone
 
 
@@ -177,8 +179,8 @@ def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening()
     from jarvis.overlay import ORB, caption_for, keep_on_screen
 
     x, y = keep_on_screen(1330, 146, (0, 0, 1366, 728))  # the position found on the owner's laptop
-    assert x + ORB - 6 <= 1366 and y == 146
-    assert keep_on_screen(-500, 9000, (0, 0, 1366, 728)) == (-6, 728 - ORB)
+    assert x + ORB - 4 <= 1366 and y == 146
+    assert keep_on_screen(-500, 9000, (0, 0, 1366, 728)) == (-4, 728 - ORB)
     data = {"last": {"request": "open notepad", "reply": "Opening it."}}
     assert caption_for("thinking", data)[1] == "open notepad"
     assert caption_for("speaking", data)[1] == "Opening it."
@@ -257,13 +259,13 @@ def test_long_project_names_no_longer_push_the_ai_dots_off_the_card():
         root.destroy()
 
 
-def test_the_dots_beside_him_wear_the_project_colours():
-    from jarvis.orb import OrbState, render
+def test_the_dots_under_him_wear_the_project_colours():
+    from jarvis.orb import SIZE, OrbState, render
 
     projects = (((245, 158, 11), 2, 1), ((167, 139, 250), 1, 0), ((52, 211, 153), 1, 1))
     img = render(OrbState(state="waiting", t=1.0, projects=projects))
     for k, (rgb, _total, _working) in enumerate(projects):
-        px = img.getpixel((18, 80 + (k - 1) * 11))
+        px = img.getpixel((SIZE // 2 + (k - 1) * 8, SIZE - 4))
         assert all(abs(a - b) < 40 for a, b in zip(px[:3], rgb)), (k, px)
     # while he is busy the dots are gone
     assert render(OrbState(state="thinking", t=1.0, projects=projects)).tobytes() == render(OrbState(state="thinking", t=1.0)).tobytes()

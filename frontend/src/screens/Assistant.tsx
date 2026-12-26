@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Ear, Plus, SendHorizontal, Square, Volume2, VolumeX } from "lucide-react";
+import { AlertTriangle, CloudSun, Languages, NotebookPen, Plus, SendHorizontal, Square, Timer, Volume2, VolumeX } from "lucide-react";
 import { api } from "../api";
 import type { AssistantState } from "../api";
 import { errText, setState, useApi, usePendingApprovals, useStore, useVoice, voice } from "../store";
@@ -56,7 +56,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
   };
 
   const live = v.interim;
-  // the big Spideyy greets an empty screen; once there is something to read it shrinks into one row
+  // in a narrow window he shrinks into one row once there is something to read (app.css .has-log)
   const talking = v.turns.length > 0 || !!v.reply || !!live || v.replyStreaming || pending.length > 0;
   const armed = v.wakeMode || (v.local && !!vs?.wake_on_start);
   return (
@@ -65,14 +65,13 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
         {/* Spideyy is the button: press it to talk, press again to stop */}
         <button type="button" className={`talk ${v.capturing ? "on" : ""}`} onClick={() => voice.toggleMic()} disabled={!v.sttSupported} data-testid="mic-btn"
           aria-pressed={v.capturing} aria-label={busy ? "Interrupt and talk" : v.capturing ? "Stop listening" : "Talk"}>
-          <Orb state={state} size={talking ? "sm" : "lg"} needsYou={pending.length > 0} level={getLevel} />
+          <Orb state={state} needsYou={pending.length > 0} level={getLevel} />
         </button>
-        {!talking && <h1 className="hello">{greeting()}<Name /></h1>}
-        <div className="asst-caption" data-testid="voice-caption">{state !== "idle" ? CAPTION[state] : pending.length ? `${pending.length === 1 ? "One thing needs" : `${pending.length} things need`} your yes.` : talking ? "Ready" : "Nothing is waiting for you."}</div>
+        <div className="stage-text">
+        <h1 className="hello">{greeting()}<Name /></h1>
+        <div className="asst-caption" data-testid="voice-caption">{state !== "idle" ? CAPTION[state] : pending.length ? `${pending.length === 1 ? "One thing needs" : `${pending.length} things need`} your yes.` : armed ? `Say “${wake}”, or press me.` : "Hold Ctrl+Enter, or press me."}</div>
         <AskBar />
         {busy && <button type="button" className="btn sm" onClick={() => voice.interrupt()} data-testid="voice-stop"><Square size={12} /> Stop</button>}
-        <div className="asst-chips">
-          {armed && <span className="badge cyan" data-testid="wake-indicator" data-wake="armed"><Ear size={12} /> say “{wake}”</span>}
           {!v.local && (
           <div className="seg" role="group" aria-label="Language">
             {LANGS.map((l) => (
@@ -81,10 +80,11 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
               </button>
             ))}
           </div>)}
-        </div>
         <TimerChips />
+        </div>
       </section>
 
+      <div className="asst-body">
       {!v.sttSupported && (
         <div className="banner" role="alert" data-testid="stt-unsupported"><AlertTriangle size={16} /><div>Speech recognition is not available in this browser. Type below instead.</div></div>
       )}
@@ -92,7 +92,7 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
       {saveError && <div className="error-text" role="alert">{saveError}</div>}
 
       <div className="asst-log" ref={scroller} data-testid="voice-turns" aria-live="polite">
-        {!talking && <Today armed={armed} wake={wake} />}
+        {!talking && <Today />}
         {v.turns.map((t, i) => (
           <div key={i} className={`asst-msg ${t.role}`}>
             {t.role === "user" ? <span>{t.text}</span> : <Markdown text={t.text} />}
@@ -111,11 +111,12 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
           onClick={() => void saveVoice({ speak_replies: !speakReplies })} disabled={!v.ttsSupported}>{speakReplies ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
         <button type="submit" className="btn primary icon" disabled={!typed.trim()} aria-label="Send"><SendHorizontal size={15} /></button>
       </form>
+      </div>
     </div>
   );
 }
 
-const TRY = ["what's the weather", "set a timer for 5 minutes", "open notepad", "நேரம் என்ன"];
+const TRY = [[CloudSun, "What's the weather?"], [Timer, "Set a timer for 5 minutes"], [NotebookPen, "Open Notepad"], [Languages, "நேரம் என்ன"]] as const;
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -128,8 +129,8 @@ function Name() {
   return <>{name ? `, ${name}` : ""}</>;
 }
 
-/** An empty conversation shows the owner's own day: what Spideyy knows and did, then things to ask. */
-function Today({ armed, wake }: { armed: boolean; wake: string }) {
+/** An empty conversation shows things to ask, then the owner's own day: what Spideyy did and knows. */
+function Today() {
   const rev = useStore((s) => s.rev.tool);
   const memory = useApi(api.memory, [rev]);
   const audit = useApi(() => api.audit(30), [rev]);
@@ -138,22 +139,18 @@ function Today({ armed, wake }: { armed: boolean; wake: string }) {
   const known = (memory.data ?? []).slice(0, 3);
   return (
     <div className="today">
+      <div className="asst-try" data-testid="try-chips">
+        {TRY.map(([Icon, t]) => <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}><Icon size={20} aria-hidden="true" /> {t}</button>)}
+      </div>
       {done.length > 0 && (
-        <section>
-          <h2>Done for you today</h2>
+        <section className="card">
+          <header><h2>Done for you today</h2></header>
           <ul>{done.map((a) => <li key={a.id}>{a.tool.replace(/_/g, " ")}<time>{new Date(a.ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></li>)}</ul>
         </section>
       )}
-      <section>
-        <h2>What I know about you</h2>
-        {known.length ? <ul>{known.map((m) => <li key={m.id}>{m.content}</li>)}</ul> : <p className="dim">Nothing yet. Tell me about yourself and I will remember it.</p>}
-      </section>
-      <section>
-        <h2>Ask me</h2>
-        <div className="asst-try" data-testid="try-chips">
-          {TRY.map((t) => <button key={t} type="button" className="try-chip" onClick={() => voice.sendText(t)}>{t}</button>)}
-        </div>
-        <p className="dim">{armed ? <>Say “{wake}”, or press me.</> : <>Hold <kbd>Ctrl</kbd> <kbd>Enter</kbd>, press me, or type.</>}</p>
+      <section className="card">
+        <header><h2>What I know about you</h2>{known.length > 0 && <a href="#/memory">See all</a>}</header>
+        {known.length ? <ul>{known.map((m) => <li key={m.id}>{m.content}</li>)}</ul> : <p className="soft">Nothing yet. Tell me about yourself and I will remember it.</p>}
       </section>
     </div>
   );

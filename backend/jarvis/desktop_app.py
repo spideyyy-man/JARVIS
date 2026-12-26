@@ -154,7 +154,8 @@ def show_window(hwnd: int) -> None:
     import ctypes
 
     user32 = ctypes.windll.user32
-    user32.ShowWindow(hwnd, SW_RESTORE)
+    if user32.IsIconic(hwnd):  # restoring a maximised window would shrink it
+        user32.ShowWindow(hwnd, SW_RESTORE)
     user32.SetForegroundWindow(hwnd)
 
 

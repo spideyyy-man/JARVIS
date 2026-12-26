@@ -1,6 +1,6 @@
 """Builds and animates Spideyy, the assistant's 3D character, and renders its clips.
 
-    blender -b -P art/spideyy.py -- <out dir> [clip,clip | face] [every nth frame]
+    blender -b -P art/spideyy.py -- <out dir> [clip,clip] [every nth frame]
     python art/pack.py <out dir>        # frames -> the strips the icon and the window play
 
 Everything is made here from code (no .blend to keep in step): a lean, human-proportioned hero in a red and blue suit, own design.
@@ -97,6 +97,7 @@ def suit_material(name, polar=None):
 M_MASK, M_SUIT = suit_material("mask", (14, 5.5)), suit_material("suit")
 M_RED, M_INK, M_LENS = material("red", RED, 0.42), material("ink", INK, 0.35), material("lens", LENS, 0.25, 0.25)
 M_SILK = material("silk", (0.55, 0.70, 1, 1), 0.6, 0.35)
+M_SENSE = material("sense", (1.0, 0.62, 0.10, 1), 0.6, 0.9)
 
 
 # -- parts ---------------------------------------------------------------------------------------------------------------
@@ -167,6 +168,7 @@ def smooth(points, t):
 
 PIVOT = 1.3  # the root turns about the middle of the body
 root = empty("root")
+body = empty("body", root)  # everything but the head: it grows out of the neck
 
 # the torso: rings from the hips to the neck, laid along a bending spine every frame
 LEN, SEG = 0.92, 72
@@ -196,7 +198,7 @@ def torso_red(i, j):  # shoulders and chest, narrowing to the belt; the sides an
     return max(min(panel, h - 0.24), 0.032 - abs(h - 0.24))
 
 
-torso = skin("torso", M_SUIT, [[(x, y, h) for x, y in r] for h, r in zip(HIGH, RINGS)], root, (14, 13), torso_red)
+torso = skin("torso", M_SUIT, [[(x, y, h) for x, y in r] for h, r in zip(HIGH, RINGS)], body, (14, 13), torso_red)
 
 
 def spine(h, curve, twist):
@@ -213,11 +215,11 @@ def limb(name, length, profile, red, web):
     zr += [(length * k / 28, smooth(profile, k / 28)) for k in range(29)]
     zr += [(length + r1 * sin(a), max(r1 * cos(a), 0.001)) for a in (k / 8 * pi / 2 for k in range(1, 9))]
     rows = [[(r * sin(j / 32 * TAU), -r * cos(j / 32 * TAU), z) for j in range(32)] for z, r in zr]
-    return skin(name, M_SUIT, rows, root, web, lambda i, j: red(zr[i][0] / length) * length)
+    return skin(name, M_SUIT, rows, body, web, lambda i, j: red(zr[i][0] / length) * length)
 
 
 def hand(side):
-    h = empty(f"hand{side}", root)
+    h = empty(f"hand{side}", body)
     palm = ball("palm", M_RED, (0.062, 0.034, 0.075), h)
     palm.location = (0, 0, 0.055)
     return h, [tube(f"finger{side}{i}", M_RED, 0.0235, h) for i in range(5)]
@@ -227,7 +229,7 @@ UPPER, FORE, THIGH, SHIN = 0.43, 0.41, 0.60, 0.60
 ARMS = {s: (limb("upper", UPPER, ((0, 0.115), (0.4, 0.106), (1, 0.074)), lambda t: 0.22 - t, (9, 7)),
             limb("fore", FORE, ((0, 0.074), (0.3, 0.09), (1, 0.053)), lambda t: t - 0.30, (8, 8)), hand(s)) for s in (-1, 1)}
 LEGS = {s: (limb("thigh", THIGH, ((0, 0.145), (0.3, 0.155), (1, 0.094)), lambda t: -1, (9, 8)),
-            limb("shin", SHIN, ((0, 0.094), (0.3, 0.11), (1, 0.058)), lambda t: t - 0.26, (9, 9)), empty(f"foot{s}", root)) for s in (-1, 1)}
+            limb("shin", SHIN, ((0, 0.094), (0.3, 0.11), (1, 0.058)), lambda t: t - 0.26, (9, 9)), empty(f"foot{s}", body)) for s in (-1, 1)}
 for s in (-1, 1):
     sole = ball("sole", M_RED, (0.074, 0.165, 0.055), LEGS[s][2])
     sole.location = (0, -0.095, -0.03)
@@ -286,13 +288,26 @@ def eye(side, grow, lift, mat, name):
 BLINKS = [eye(s, g, l, m, f"{n}{s}") for s in (-1, 1) for g, l, m, n in ((1.24, 1.012, M_INK, "rim"), (1.0, 1.03, M_LENS, "lens"))]
 
 # the chest mark: a small spider, its own shape
-mark = empty("mark", root)
+mark = empty("mark", body)
 ball("mark_body", M_INK, (0.026, 0.014, 0.05), mark)
 for s in (-1, 1):
     for i, (dz, reach) in enumerate(((0.13, 0.085), (0.05, 0.12), (-0.05, 0.12), (-0.15, 0.085))):
         bend(tube(f"mark_leg{s}{i}", M_INK, 0.009, mark), (0, 0, dz * 0.2), (s * reach * 0.7, -0.008, dz * 0.75), (s * reach, 0.0, dz))
 
 SILK = {k: tube(f"silk_{k}", M_SILK, 0.017, None) for k in ("line", "left", "right")}
+
+# his spider-sense: jagged lines standing out from the head
+sense = empty("sense")
+for i in range(5):
+    a = (i - 2) * 0.60
+    o = tube(f"sense{i}", M_SENSE, 0.032, sense)
+    s = o.data.splines
+    s.remove(s[0])
+    line = s.new("POLY")
+    line.points.add(4)
+    for k, p in enumerate(line.points):
+        r, side = 0.40 + 0.07 * k, (0, 0.06, -0.06, 0.06, 0)[k]
+        p.co, p.radius = (sin(a) * r + cos(a) * side, 0, cos(a) * r - sin(a) * side, 1), 1.25 - 0.2 * k
 
 # -- poses ---------------------------------------------------------------------------------------------------------------
 # Everything is in the root's space: where the hips, hands (wrists) and feet (ankles) are; elbows and knees follow, bending
@@ -302,7 +317,8 @@ REST = dict(at=(0, 0, 0), roll=0.0, yaw=0.0, hips=(0, 0, 1.24), lean=0.0, tip=0.
             hand_l=(-0.55, -0.1, 1.2), hand_r=(0.55, -0.1, 1.2), elbow_l=(-1, 0.6, -0.3), elbow_r=(1, 0.6, -0.3),
             palm_l=(1, -0.3, 0), palm_r=(-1, -0.3, 0), point_l=None, point_r=None, grip_l=LOOSE, grip_r=LOOSE,
             foot_l=(-0.2, 0, 0.09), foot_r=(0.2, 0, 0.09), knee_l=(-0.3, -1, 0), knee_r=(0.3, -1, 0), toe_l=(-0.3, -1, 0), toe_r=(0.3, -1, 0),
-            line=None, left=0.0, right=0.0)
+            line=None, left=0.0, right=0.0, sense=0.0,
+            grow=1.0, view=(1.66, 0, 0.77))  # grow: 0 = only the head, filling the picture; view: the picture's width, x and z of its middle
 
 
 def frame(along, towards):
@@ -365,7 +381,18 @@ def pose(**kw):
         end, way = reach(LEGS[s], pelvis @ Vector((s * 0.125, 0, 0.03)), Vector(p["foot_" + side]) + off, p["knee_" + side], THIGH, SHIN)
         toe = Vector(p["toe_" + side])
         LEGS[s][2].matrix_local = Matrix.Translation(end) @ frame(toe.cross(Vector((0, 0, 1)).cross(toe)), toe)
+    grow = max(0.0, p["grow"])
+    body.matrix_local = Matrix.Translation(neck.location) @ Matrix.Scale(max(grow, 0.001), 4) @ Matrix.Translation(-neck.location)
+    for o in body.children_recursive:
+        o.hide_render = grow < 0.02
     bpy.context.view_layer.update()
+    face, k = neck.matrix_world @ HEAD_AT, grow
+    wide, x, z = p["view"]  # as he grows the camera backs off, so he always takes the same room
+    wide, x, z, tilt = 0.70 * (wide / 0.70) ** k, face.x + (x - face.x) * k, face.z - 0.015 + (z - face.z + 0.015) * k, 0.05 * k
+    cam.location, cam.rotation_euler, cam.data.ortho_scale = (x, -11, z + 11 * math.tan(tilt)), (pi / 2 - tilt, 0, 0), wide
+    sense.location, sense.scale = face - Vector((0, 0.1, 0)), (max(0.01, p["sense"]),) * 3
+    for o in sense.children:
+        o.hide_render = p["sense"] < 0.05
     for name, o in SILK.items():
         amount = p[name]
         o.hide_render = not amount
@@ -403,36 +430,50 @@ def idle(t):  # perched, one hand on the ground; breathes, looks around, blinks
                 blink=blinks(t, 0.27, 0.77, 0.86, width=0.035))
 
 
-def hover(t):  # hello: rises a little and waves
-    w = swing(t, 2)
-    return dict(PERCH, yaw=0.12, hips=(-0.04, 0.16, 0.52 + 0.02 * swing(t)), lean=0.34, curve=0.35, tip=-0.05 + 0.03 * w, head=(0, 0.0, 0.14 + 0.05 * w),
-                hand_r=(0.70 + 0.12 * w, -0.35, 1.72), elbow_r=(1, 0.2, -1), palm_r=(0, -1, 0), point_r=(0.25 * w, 0, 1), grip_r=OPEN,
-                hand_l=(-0.62, -0.40, 0.90), elbow_l=(-1, 0.6, 0.1), palm_l=(0, 0.1, -1), point_l=(-0.1, -1, -0.4), blink=0.3 * (0.5 + 0.5 * swing(t)))
+def face(t):  # at rest: only his mask; it looks about and blinks
+    return dict(idle(0), grow=0.0, head=(0.05 * swing(t), -0.30 + 0.30 * swing(t), 0.07 * swing(t, 1, 0.2)), blink=blinks(t, 0.30, 0.80, width=0.06))
+
+
+def grow(t):  # the body springs out from behind the mask, arms first, and lands on the perch
+    k = min(1.0, t * 24 / 23)  # its last frame is idle's first
+    e = min(1.0, k / 0.72)
+    g = e * e * (3 - 2 * e) + 0.06 * sin(pi * max(0.0, (k - 0.5) / 0.5))  # overshoots a little
+    p, wide = idle(0), max(0.0, 1 - k) ** 1.5
+    for side, s in (("l", -1), ("r", 1)):
+        p["hand_" + side] = Vector(p["hand_" + side]).lerp(Vector((s * 0.70, -0.3, 1.50)), wide)
+    h = p["head"]
+    return dict(p, grow=g, head=(h[0] * k, -0.30 + (h[1] + 0.30) * k, h[2] * k), blink=0.5 * sin(k * pi))
+
+
+def hover(t):  # his spider-sense goes off: head up, one hand on the ground, the other ready to shoot (the warp behind him: pack.py)
+    b, buzz = swing(t, 2), 0.02 * swing(t, 6)
+    return dict(PERCH, yaw=0.10, hips=(0, 0.18, 0.40 + 0.015 * b), lean=0.58, curve=0.42, twist=0.12, head=(-0.10 + buzz, -0.10 + 0.10 * swing(t), 0.10 * swing(t) + buzz),
+                hand_l=(-0.12, -0.50, 0.12), elbow_l=(-1, 0.3, 0.2), palm_l=(0, 0, -1), point_l=(-0.2, -1, -0.25), grip_l=(0.1, 0.1, 0.1, 0.1, 0),
+                hand_r=(0.74, -0.42, 1.10 + 0.03 * b), elbow_r=(1, 0.5, -0.3), palm_r=(0, 0, 1), point_r=(0.35, -0.6, 0.45), grip_r=THWIP,
+                sense=0.95 + 0.14 * swing(t, 3), blink=0.12, view=(2.04, 0, 0.93))
 
 
 def listen(t):  # a hand behind the ear, leaning in, lenses wide
     b = swing(t)
     return dict(PERCH, yaw=-0.15, hips=(-0.04, 0.16, 0.46), lean=0.45, curve=0.45, tip=0.10 + 0.02 * b, head=(0.02, -0.18, 0.20 + 0.04 * b),
                 hand_r=(0.42, -0.42, 1.34 + 0.02 * b), elbow_r=(1, 0.1, -0.5), palm_r=(-0.7, -0.9, 0), point_r=(-0.25, 0.1, 1), grip_r=(0.15, 0.15, 0.15, 0.15, 0),
-                hand_l=(-0.62, -0.40, 0.88), elbow_l=(-1, 0.6, 0.1), palm_l=(0, 0.1, -1), point_l=(-0.1, -1, -0.4))
+                hand_l=(-0.62, -0.40, 0.88), elbow_l=(-1, 0.6, 0.1), palm_l=(0, 0.1, -1), point_l=(-0.1, -1, -0.4), view=(1.76, 0, 0.82))
 
 
-def think(t):  # upside down on its thread, swaying, tapping its chin
-    a = 0.12 * swing(t)
-    tap = 0.035 * max(0, swing(t, 4))
-    return dict(at=(-0.8 * a, 0, -0.04), roll=pi + a, yaw=0.30 * swing(t, 1, 0.25), hips=(0, 0, 0.90), curve=0.12, head=(0.06, 0.12 * swing(t, 1, 0.5), 0.08),
-                hand_r=(0.13, -0.40, 1.80 + tap), elbow_r=(1, -0.1, -0.5), palm_r=(0, 1, 0.1), point_r=(-0.35, 0, 1), grip_r=(0.1, 0.9, 0.9, 0.9, 0.2),
-                hand_l=(-0.05, -0.30, 1.02), elbow_l=(-1, 0.2, 0), palm_l=(1, 0.2, 0), point_l=(0.2, -0.2, -1), grip_l=FIST,
-                foot_l=(-0.07, -0.20, 0.44), foot_r=(0.09, -0.22, 0.56), knee_l=(-1, -0.3, 0.1), knee_r=(1, -0.3, 0.1), toe_l=(0.35, -0.3, -1), toe_r=(-0.35, -0.3, -1),
-                line=(0, -0.24, 1.10), blink=0.35 + 0.65 * blinks(t, 0.5, width=0.04))
+def think(t):  # chin in hand: the elbow on the knee, a finger tapping the jaw, looking up at the idea
+    slow, tap = swing(t), max(0, swing(t, 5)) * (0.3 < t < 0.72)
+    return dict(PERCH, yaw=-0.12, hips=(0, 0.16, 0.45 + 0.01 * swing(t, 2)), lean=0.62, curve=0.50, tip=0.05, head=(-0.02 + 0.05 * slow, 0.05 + 0.18 * slow, 0.20 + 0.05 * slow),
+                hand_r=(0.25, -0.84, 0.86), elbow_r=(0.9, -0.2, -1), palm_r=(-0.3, 1, 0.2), point_r=(-0.30, 0.15, 1), grip_r=(0.12 + 0.35 * tap, 0.85, 0.95, 1, 0.1),
+                hand_l=(0.14, -0.62, 0.52), elbow_l=(-1, -0.2, -0.3), palm_l=(0, 0.5, 1), point_l=(1, -0.1, 0.1), grip_l=LOOSE, view=(1.68, 0, 0.78),
+                blink=max(0.38 + 0.2 * slow, blinks(t, 0.12, 0.85, width=0.04)))
 
 
 def work(t):  # shooting webs left and right
     l, r = max(0, sin(t * TAU)) ** 0.6, max(0, -sin(t * TAU)) ** 0.6
     return dict(PERCH, hips=(0.05 * (l - r), 0.18, 0.42), tip=0.14 * (r - l), twist=0.35 * (r - l), head=(0, 0.45 * (r - l), 0), blink=0.3,
-                hand_l=(-0.42 - 0.62 * l, -0.48 + 0.15 * l, 0.92 + 0.45 * l), elbow_l=(-1, 0.4, -0.6), palm_l=(0, 0, 1), grip_l=THWIP if l > 0.2 else FIST,
-                hand_r=(0.42 + 0.62 * r, -0.48 + 0.15 * r, 0.92 + 0.45 * r), elbow_r=(1, 0.4, -0.6), palm_r=(0, 0, 1), grip_r=THWIP if r > 0.2 else FIST,
-                left=l * (l > 0.35), right=r * (r > 0.35))
+                hand_l=(-0.42 - 0.40 * l, -0.48 + 0.15 * l, 0.92 + 0.45 * l), elbow_l=(-1, 0.4, -0.6), palm_l=(0, 0, 1), grip_l=THWIP if l > 0.2 else FIST,
+                hand_r=(0.42 + 0.40 * r, -0.48 + 0.15 * r, 0.92 + 0.45 * r), elbow_r=(1, 0.4, -0.6), palm_r=(0, 0, 1), grip_r=THWIP if r > 0.2 else FIST,
+                left=l * (l > 0.35), right=r * (r > 0.35), view=(1.96, 0, 0.90))
 
 
 def talk(t):  # explaining with its hands
@@ -440,7 +481,7 @@ def talk(t):  # explaining with its hands
     return dict(PERCH, hips=(0, 0.16, 0.48 + 0.015 * b), lean=0.38, curve=0.4, tip=0.05 * a, head=(0.06 * b, 0.16 * a, 0.08 * a),
                 hand_l=(-0.68, -0.52, 1.10 + 0.16 * a), elbow_l=(-1, 0.5, -0.8), palm_l=(0.5, -0.5, 1), point_l=(-0.6, -0.4, 0.5), grip_l=(0.1, 0.2, 0.25, 0.3, 0),
                 hand_r=(0.68, -0.52, 1.10 - 0.16 * a), elbow_r=(1, 0.5, -0.8), palm_r=(-0.5, -0.5, 1), point_r=(0.6, -0.4, 0.5), grip_r=(0.1, 0.2, 0.25, 0.3, 0),
-                blink=0.22 * (0.5 + 0.5 * swing(t, 3)))
+                blink=0.22 * (0.5 + 0.5 * swing(t, 3)), view=(1.94, 0, 0.90))
 
 
 def alert(t):  # both arms up, hopping: it needs you
@@ -448,24 +489,23 @@ def alert(t):  # both arms up, hopping: it needs you
     up = dict(palm_l=(0, -1, 0), palm_r=(0, -1, 0), grip_l=OPEN, grip_r=OPEN, elbow_l=(-1, 0, -0.6), elbow_r=(1, 0, -0.6))
     return dict(PERCH, **up, hips=(0, 0.08, 0.56 + 0.22 * h), lean=0.22, curve=0.12, head=(-0.02, 0, 0.06 * w),
                 foot_l=(-0.42, -0.02, 0.10 + 0.16 * h), foot_r=(0.42, -0.02, 0.10 + 0.16 * h),
-                hand_l=(-0.72 - 0.07 * w, -0.2, 1.84 + 0.18 * h), hand_r=(0.72 - 0.07 * w, -0.2, 1.84 + 0.18 * h))
+                hand_l=(-0.72 - 0.07 * w, -0.2, 1.84 + 0.18 * h), hand_r=(0.72 - 0.07 * w, -0.2, 1.84 + 0.18 * h), view=(2.52, 0, 1.18))
 
 
 def oops(t):  # sitting slumped, shaking its head
     return dict(hips=(0, 0.2, 0.17), lean=0.25, curve=0.75, head=(0.38, 0.22 * swing(t, 2), 0.08 * swing(t)), blink=0.55,
                 foot_l=(-0.42, -0.62, 0.09), foot_r=(0.42, -0.62, 0.09), knee_l=(-0.6, -0.2, 1), knee_r=(0.6, -0.2, 1),
                 hand_l=(-0.42, -0.62, 0.52), hand_r=(0.42, -0.62, 0.52), elbow_l=(-1, 0.3, 0), elbow_r=(1, 0.3, 0),
-                palm_l=(0, 0, -1), palm_r=(0, 0, -1), point_l=(0.2, -0.5, -1), point_r=(-0.2, -0.5, -1))
+                palm_l=(0, 0, -1), palm_r=(0, 0, -1), point_l=(0.2, -0.5, -1), point_r=(-0.2, -0.5, -1), view=(1.72, 0, 0.78))
 
 
-CLIPS = {"idle": (idle, 48), "hover": (hover, 24), "listen": (listen, 24), "think": (think, 40), "work": (work, 24), "talk": (talk, 24),
+CLIPS = {"face": (face, 36), "grow": (grow, 24), "idle": (idle, 48), "hover": (hover, 24), "listen": (listen, 24), "think": (think, 40), "work": (work, 24), "talk": (talk, 24),
          "alert": (alert, 20), "oops": (oops, 24)}
 
 # -- camera, light, render -----------------------------------------------------------------------------------------------
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 scene.collection.objects.link(cam)
-scene.camera, cam.location, cam.rotation_euler = cam, (0, -11, PIVOT + 0.42), (pi / 2 - 0.05, 0, 0)
-cam.data.type, cam.data.ortho_scale = "ORTHO", 2.5
+scene.camera, cam.data.type = cam, "ORTHO"
 
 
 def light(loc, power, size, color=(1, 1, 1)):
@@ -500,10 +540,4 @@ for name, (clip, n) in CLIPS.items():
         pose(**clip(i / n))
         scene.render.filepath = str(OUT / f"{name}_{i:03d}.png")
         bpy.ops.render.render(write_still=True)
-if not ONLY or "face" in ONLY:  # the tray and tab icon: his mask close up
-    pose(**dict(idle(0), yaw=0, head=(0, 0, 0), blink=0))
-    at = neck.matrix_world @ HEAD_AT
-    cam.location, cam.rotation_euler, cam.data.ortho_scale = (at.x, -11, at.z - 0.015), (pi / 2, 0, 0), 0.74
-    scene.render.filepath = str(OUT / "face.png")
-    bpy.ops.render.render(write_still=True)
 print("SPIDEYY DONE")

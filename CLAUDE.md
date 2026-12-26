@@ -685,6 +685,13 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   him; the icon window is 120 px and the timer is a bar under his feet, not a ring. Theme (`theme.css`): blue cloth background, red with
   web lines on top, a night city he sits in, pale-blue text; `--accent` red is for fills only (too dark for words on the blue).
   `art/spideyy.py` also renders `face.png` (tray icon). Checked in screenshots of a throw-away copy, not on the owner's desktop.
+- **Spideyy, small and face first** (2026-12-26, 0.1.18; the owner: "very big", the app "very off"): the icon window is 64 px. At rest only
+  the mask shows for 3 s, then the body grows out of it (clips `face`, `grow`, `idle`; `orb.resting`), always in the same space: the
+  camera backs off as he grows (`view`/`grow` in `art/spideyy.py`). Hover = spider-sense lines in front of a warp (drawn in
+  `art/pack.py`), thinking = chin in hand, and a **click opens the window** (talk moved to the right-click menu, the card and
+  Ctrl+Enter). Level, timer or project dots share one strip under him. The window: night-blue page, lighter cards, condensed
+  Bahnschrift headings; from 900 px wide the city scene is a left column and Settings has a side list; one setting per row (`.rows`).
+  `screens.css` is gone, all layout is in `app.css`. Checked in screenshots of a throw-away copy, not on the owner's desktop.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
