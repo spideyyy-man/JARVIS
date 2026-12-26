@@ -213,7 +213,7 @@ def test_project_colours_never_look_like_a_jarvis_state():
 
     live = {k: v for k, v in COLORS.items() if k not in ("error", "offline", "loading")}
     assert set(live.values()) == {COLORS["waiting"]}  # every working state is the same red
-    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#d3121f"  # the card follows the icon
+    assert CARD_COLORS["thinking"] == CARD_COLORS["idle"] == "#e21a26"  # the card follows the icon
     reserved = [COLORS["error"], AMBER]  # he acts out the state; only the alarms own a hue
     for c in PROJECT_COLORS:
         h, s = _hue_sat(c)
