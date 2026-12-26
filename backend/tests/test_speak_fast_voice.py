@@ -404,7 +404,7 @@ def test_orb_frames_are_smooth_transparent_images_for_every_state():
             img = render(OrbState(state=state, t=0.37, approval=approval))
             assert img.size == (SIZE, SIZE) and img.mode == "RGBA"
             assert img.getpixel((0, 0))[3] == 0  # corners are see-through (clicks pass through them too)
-            assert img.getpixel((SIZE // 2, SIZE // 2))[3] > 100  # he is solid
+            assert max(img.getpixel((x, SIZE * 2 // 3))[3] for x in range(SIZE)) > 100  # he is solid
 
 
 

@@ -1,6 +1,6 @@
 """The floating icon: Spideyy, a small 3D spider-hero who acts out what the assistant is doing.
 
-The owner asked for him (2026-12-25) in place of the abstract marks: perched and looking around while waiting, a wave under
+The owner asked for him (2026-12-25) in place of the abstract marks, lean and in a red and blue suit: perched and looking around while waiting, a wave under
 the pointer, a hand behind the ear while listening, upside down on a thread while thinking, shooting webs while working,
 talking with his hands, hopping with both arms up when an action needs a yes, slumped on an error, grey when off.
 He is modelled and animated in Blender (art/spideyy.py) and played here as finished frames (assets/spideyy), so no 3D runs
@@ -17,14 +17,14 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-SIZE = 96  # window size in px
+SIZE = 120  # window size in px; perched, he fills about 70 of them
 SS = 3  # supersampling of what is drawn around him
 ASSETS = Path(__file__).parent / "assets" / "spideyy"
 FPS = {"idle": 15, "hover": 15, "listen": 15, "think": 12, "work": 16, "talk": 15, "alert": 14, "oops": 12}
 ACTS = {"recording": "listen", "listening": "listen", "following": "listen", "transcribing": "think", "thinking": "think",
         "executing": "work", "speaking": "talk", "error": "oops"}  # everything else: idle
 
-RED, WHITE, INK = (211, 18, 31), (255, 255, 255), (46, 6, 12)
+RED, BLUE, INK = (226, 26, 38), (28, 49, 128), (8, 8, 26)
 AMBER = (245, 158, 11)
 COLORS = {**dict.fromkeys(("idle", "waiting", "listening", "recording", "transcribing", "thinking", "executing", "speaking",
                            "following"), RED),  # following = conversation mode (no wake word needed)
@@ -38,7 +38,7 @@ class OrbState:
     t: float = 0.0  # seconds, for animation
     start: float = 0.0  # t when the current act began
     approval: bool = False
-    timer: float | None = None  # fraction of the soonest timer still to go: a ring that shrinks as it runs down
+    timer: float | None = None  # fraction of the soonest timer still to go: a bar under him that shrinks as it runs down
     # projects with AIs working on them, as ((r, g, b), total AIs, working AIs)
     projects: tuple = ()
     level: float | None = None  # microphone loudness 0..1 while hearing
@@ -57,9 +57,6 @@ def act(o: OrbState) -> str:
 def frames(clip: str, grey: bool = False) -> list[Image.Image]:
     strip = Image.open(ASSETS / f"{clip}.webp").convert("RGBA")
     cell = strip.height
-    # An almost invisible body around him takes the clicks that fall between his arms and legs
-    body = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(body).ellipse((12, 4, SIZE - 12, SIZE - 2), fill=2)
     out = []
     for i in range(strip.width // cell):
         f = strip.crop((i * cell, 0, (i + 1) * cell, cell)).resize((SIZE, SIZE), Image.LANCZOS)
@@ -67,6 +64,9 @@ def frames(clip: str, grey: bool = False) -> list[Image.Image]:
             a = f.getchannel("A")
             f = f.convert("L").convert("RGBA")
             f.putalpha(a.point(lambda v: v * 7 // 10))
+        # An almost invisible body around him takes the clicks that fall between his arms and legs
+        body = Image.new("L", (SIZE, SIZE), 0)
+        ImageDraw.Draw(body).ellipse(f.getchannel("A").point(lambda v: 255 * (v > 40)).getbbox(), fill=2)
         f.putalpha(ImageChops.lighter(f.getchannel("A"), body))
         out.append(f)
     return out
@@ -92,21 +92,20 @@ def render(o: OrbState) -> Image.Image:
     def dot(x, y, r, fill):
         d.ellipse([v * SS for v in (x - r, y - r, x + r, y + r)], fill=(*fill, 255), outline=(*INK, 255), width=SS)
 
-    if o.timer is not None:  # countdown: a ring that shrinks as it runs down
-        box = [v * SS for v in (2, 2, SIZE - 2, SIZE - 2)]
-        d.arc(box, -90, 270, fill=(*INK, 90), width=3 * SS)
-        d.arc(box, -90, -90 + 360 * max(0.04, o.timer), fill=(*RED, 255), width=3 * SS)
+    if o.timer is not None:  # countdown: the ledge he sits on shrinks as it runs down
+        d.rounded_rectangle([v * SS for v in (22, SIZE - 6, SIZE - 22, SIZE - 1)], 2.5 * SS, fill=(*BLUE, 235), outline=(*INK, 255), width=SS)
+        d.rounded_rectangle([v * SS for v in (23, SIZE - 5, 27 + (SIZE - 50) * max(0.0, min(1.0, o.timer)), SIZE - 2)], 1.5 * SS, fill=(*RED, 255))
     if hearing:  # how loud he hears you
-        top = 78 - 52 * min(1.0, o.level)
-        d.rounded_rectangle([v * SS for v in (5, 24, 11, 80)], 3 * SS, fill=(*WHITE, 235), outline=(*INK, 255), width=SS)
-        d.rounded_rectangle([v * SS for v in (6.5, min(top, 75), 9.5, 78.5)], 1.5 * SS, fill=(*RED, 255))
+        top = 108 - 52 * min(1.0, o.level)
+        d.rounded_rectangle([v * SS for v in (9, 54, 15, 110)], 3 * SS, fill=(*BLUE, 235), outline=(*INK, 255), width=SS)
+        d.rounded_rectangle([v * SS for v in (10.5, min(top, 105), 13.5, 108.5)], 1.5 * SS, fill=(*RED, 255))
     for i, (rgb, _total, working) in enumerate(projects):
-        y = SIZE / 2 + (i - (len(projects) - 1) / 2) * 11
-        dot(8, y, 3.6 + (1.0 * abs(math.sin(o.t * 2.4 + i)) if working else 0), rgb)
+        y = 80 + (i - (len(projects) - 1) / 2) * 11
+        dot(18, y, 3.6 + (1.0 * abs(math.sin(o.t * 2.4 + i)) if working else 0), rgb)
     if o.approval:  # something needs the owner
-        dot(82, 14, 8 + math.sin(o.t * 5), AMBER)
-        d.rounded_rectangle([v * SS for v in (81, 9, 83, 15)], SS, fill=(*INK, 255))
-        d.ellipse([v * SS for v in (80.8, 16.6, 83.2, 19)], fill=(*INK, 255))
+        dot(108, 11, 8 + math.sin(o.t * 5), AMBER)
+        d.rounded_rectangle([v * SS for v in (107, 6, 109, 12)], SS, fill=(*INK, 255))
+        d.ellipse([v * SS for v in (106.8, 13.6, 109.2, 16)], fill=(*INK, 255))
     img.alpha_composite(layer.resize((SIZE, SIZE), Image.LANCZOS))
     return img
 

@@ -40,7 +40,8 @@ BAR_W = 250
 CAPTION_W = 260
 CAPTION_STATES = ("recording", "listening", "following", "transcribing", "thinking", "executing", "speaking", "error")
 KEY = "#010203"  # transparent colour around the capsule
-BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#ffffff", "#fdecec", "#26100f", "#7a5a5b", "#f1cfd0", "#d3121f", "#a85a00"
+BG, CARD, FG, MUTED, LINE, ACCENT, AMBER = "#14245f", "#223a92", "#e3ebff", "#a9bbf0", "#4a67c7", "#d4121f", "#ffc04d"
+ON_ACCENT, BUTTON = "#ffe9e4", "#2a45a6"  # his suit: blue cloth, red where it matters
 COLORS = {k: "#%02x%02x%02x" % v for k, v in ORB_COLORS.items()}  # red; paler on an error, grey when off (see orb.COLORS)
 LABELS = {"idle": "Ready", "waiting": "Say “Spideyy”", "recording": "Listening…", "transcribing": "Understanding…",
           "thinking": "Thinking…", "executing": "Working…", "speaking": "Speaking", "error": "Something went wrong", "offline": "Not running",
@@ -142,7 +143,7 @@ def rounded_image(w: int, h: int, r: int, fill: str, bg: str):
 class Pill(tk.Canvas):
     """A rounded button: text on an anti-aliased pill, lighter while hovered."""
 
-    def __init__(self, parent, text: str, cmd, bg: str = "#fbdcdc", fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
+    def __init__(self, parent, text: str, cmd, bg: str = BUTTON, fg: str = FG, font=SMALL, padx: int = 10, pady: int = 4):
         import tkinter.font as tkfont
 
         f = tkfont.Font(font=font)
@@ -361,7 +362,7 @@ class Overlay:
             self._texts[key] = text
             widget.configure(text=text, **extra)
 
-    def _button(self, parent, text: str, cmd, bg: str = "#fbdcdc", fg: str = FG, font=SMALL) -> Pill:
+    def _button(self, parent, text: str, cmd, bg: str = BUTTON, fg: str = FG, font=SMALL) -> Pill:
         return Pill(parent, text, cmd, bg=bg, fg=fg, font=font)
 
     # -- the hover card ------------------------------------------------------------------------------------------------------
@@ -409,7 +410,7 @@ class Overlay:
         self.entry = tk.Entry(field.inner, font=FONT, bg=CARD, fg=FG, insertbackground=FG, relief="flat", highlightthickness=0, bd=0)
         self.entry.pack(fill="x", ipady=2, padx=4)
         self.entry.bind("<Return>", lambda _e: self._send())
-        self._button(self.box, "➤", self._send, bg=ACCENT, fg="#ffffff").pack(side="right")
+        self._button(self.box, "➤", self._send, bg=ACCENT, fg=ON_ACCENT).pack(side="right")
 
         self.last_toggle = tk.Label(p, text="˅  Last reply", font=SMALL, fg=MUTED, bg=BG, anchor="w", cursor="hand2")
         self.last_toggle.pack(fill="x", padx=12, pady=(6, 0))
@@ -456,7 +457,7 @@ class Overlay:
             cx, cy = self.root.winfo_rootx() + ORB / 2, self.root.winfo_rooty() + ORB / 2
         except tk.TclError:
             return False
-        return abs(px - cx) <= 34 and abs(py - cy) <= 44
+        return abs(px - cx) <= 40 and -22 <= py - cy <= 58  # perched, he sits in the lower part
 
     def _show_panel(self):
         self.outside_since = None
@@ -510,8 +511,8 @@ class Overlay:
         self.offer_row = tk.Frame(b, bg=BG)  # a question JARVIS asked: one button per answer, shown instead of Allow / Deny
         self._offer_choices: list[str] = []
         row.pack(fill="x", padx=8, pady=(0, 7))
-        self._button(row, "✓ Allow", lambda: self._decide_current(True), bg="#15703a", fg="#ffffff").pack(side="left")
-        self._button(row, "✕ Deny", lambda: self._decide_current(False), bg="#5b4546", fg="#ffffff").pack(side="left", padx=6)
+        self._button(row, "✓ Allow", lambda: self._decide_current(True), bg="#15703a", fg=ON_ACCENT).pack(side="left")
+        self._button(row, "✕ Deny", lambda: self._decide_current(False), bg="#3a4a86", fg=ON_ACCENT).pack(side="left", padx=6)
         self.bar_count = tk.Label(row, text="", font=SMALL, fg=MUTED, bg=BG)
         self.bar_count.pack(side="right")
         self.current_approval: str | None = None
@@ -670,7 +671,7 @@ class Overlay:
         if state in ("recording", "listening", "speaking"):
             grow = 2 + 2 * math.sin(self.phase * 1.6)
             c.create_oval(cx - r - grow, cy - r - grow, cx + r + grow, cy + r + grow, outline=color, width=1)
-        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#ffffff", outline=color, width=3)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=BG, outline=color, width=3)
         if state in ("thinking", "executing", "transcribing", "loading"):
             c.create_arc(cx - r + 5, cy - r + 5, cx + r - 5, cy + r - 5, start=(self.phase * 120) % 360, extent=100, style="arc", outline=color, width=3)
         if waiting:  # an amber arc sweeping round the rim: something needs you
@@ -774,13 +775,13 @@ class Overlay:
         return max(0.0, min(1.0, (soonest["due"] - time.time()) / soonest["seconds"]))
 
     def _draw_orb(self):
-        """Smooth orb frames: ~30 fps while something is happening, ~15 fps at rest; time-based, so a late frame
+        """Smooth orb frames: ~20 fps while something is happening (his clips play at 12-16), ~15 fps at rest; time-based, so a late frame
         never makes the motion stutter."""
         now = time.time()
         state = self._state()
         approval = bool(self.data and self.data.get("approvals"))
         resting = state in ("waiting", "idle", "offline") and not approval and not (self.data or {}).get("timers")
-        if now - self._last < (1 / 15 if resting else 1 / 30):
+        if now - self._last < (1 / 15 if resting else 1 / 20):
             return
         self.orb.t += min(0.2, now - self._last)
         self._last = now
@@ -814,19 +815,19 @@ class Overlay:
         self._set_text("you", self.you, "You: " + elide(ex.get("request") or "-", 80))
         self._set_text("reply", self.reply, elide(ex.get("reply") or "-", 360))
         talking = state == "speaking" or bool((d.get("voice") or {}).get("talking"))
-        self.pause_btn.set_fg(FG if talking else "#c9a3a5")  # lit only while there is something to pause
+        self.pause_btn.set_fg(FG if talking else "#6f86cf")  # lit only while there is something to pause
         self.sound_btn.set_text("🔊" if d.get("sound", True) else "🔇")
         if not self._texts.get("note_override"):
             timer = self._timer_text()
             problem = d.get("problem") or ""
-            self._set_text("note", self.note, timer or (elide(problem, 46) if problem else LABELS.get(state, state)), fg=AMBER if problem and not timer else ACCENT if timer else MUTED)
+            self._set_text("note", self.note, timer or (elide(problem, 46) if problem else LABELS.get(state, state)), fg=AMBER if problem and not timer else AMBER if timer else MUTED)
         self._place_panel()
 
     def _render_timers(self):  # countdowns tick every second in the status spot
         if not self._texts.get("note_override"):
             timer = self._timer_text()
             if timer:
-                self._set_text("note", self.note, timer, fg=ACCENT)
+                self._set_text("note", self.note, timer, fg=AMBER)
 
     # -- actions --------------------------------------------------------------------------------------------------------
     def _flash(self, text: str):

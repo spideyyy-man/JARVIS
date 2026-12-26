@@ -163,13 +163,13 @@ def test_spideyy_acts_out_the_state_and_takes_clicks():
     seen = {s: render(OrbState(state=s, t=1.0)).tobytes() for s in ("waiting", *ACTS, "offline")}
     assert len(set(seen.values())) == 1 + len(set(ACTS.values())) + 1  # one look per act, and grey when off
     img = render(OrbState(state="waiting", t=1.0))
-    assert all(img.getpixel((x, y))[3] > 0 for x in range(24, 73, 8) for y in range(16, 81, 8))  # no click falls through
+    assert all(img.getpixel((x, y))[3] > 0 for x in range(48, 73, 8) for y in range(64, 105, 8))  # no click falls through
     assert img.size == (SIZE, SIZE) and img.getpixel((0, 0))[3] == 0
     assert act(OrbState(hover=True)) == "hover" and act(OrbState(state="thinking", hover=True)) == "think"
     assert act(OrbState(state="thinking", approval=True)) == "alert"  # needing a yes comes first
     assert render(OrbState(state="thinking", t=1.0)).tobytes() != render(OrbState(state="thinking", t=1.2)).tobytes()
-    quiet, loud = (render(OrbState(state="listening", t=1.0, level=v)).getpixel((8, 40)) for v in (0.0, 1.0))
-    assert min(quiet[:3]) > 200 and loud[0] > 180 and loud[1] < 90  # the red meter follows the microphone
+    quiet, loud = (render(OrbState(state="listening", t=1.0, level=v)).getpixel((12, 66)) for v in (0.0, 1.0))
+    assert quiet[2] > quiet[0] and loud[0] > 180 and loud[1] < 90  # the red meter follows the microphone
 
 
 def test_the_icon_cannot_be_left_off_screen_and_captions_say_what_is_happening():
@@ -258,12 +258,12 @@ def test_long_project_names_no_longer_push_the_ai_dots_off_the_card():
 
 
 def test_the_dots_beside_him_wear_the_project_colours():
-    from jarvis.orb import SIZE, OrbState, render
+    from jarvis.orb import OrbState, render
 
     projects = (((245, 158, 11), 2, 1), ((167, 139, 250), 1, 0), ((52, 211, 153), 1, 1))
     img = render(OrbState(state="waiting", t=1.0, projects=projects))
     for k, (rgb, _total, _working) in enumerate(projects):
-        px = img.getpixel((8, SIZE // 2 + (k - 1) * 11))
+        px = img.getpixel((18, 80 + (k - 1) * 11))
         assert all(abs(a - b) < 40 for a, b in zip(px[:3], rgb)), (k, px)
     # while he is busy the dots are gone
     assert render(OrbState(state="thinking", t=1.0, projects=projects)).tobytes() == render(OrbState(state="thinking", t=1.0)).tobytes()

@@ -680,6 +680,11 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   "Spidey" and "Jarvis" both wake him. "Learn my voice" now records "Spidey" and files the "Jarvis" recordings under
   `positives-jarvis-*`. Measured on 4-5 synthetic voices only: Spidey 11/12, Jarvis 4/5, and "Spider in the kitchen" wrongly wakes
   him for 3 of 4. Not checked: the owner's voice, how he looks on the owner's desktop.
+- **Spideyy, second design** (2026-12-26, 0.1.17; the owner: no white, "very circle" looked unreal, a complete Spider-Man theme): the
+  model is now lean and human-proportioned (two-bone arms and legs, fingers, a bending spine) in a red and blue suit, no disc behind
+  him; the icon window is 120 px and the timer is a bar under his feet, not a ring. Theme (`theme.css`): blue cloth background, red with
+  web lines on top, a night city he sits in, pale-blue text; `--accent` red is for fills only (too dark for words on the blue).
+  `art/spideyy.py` also renders `face.png` (tray icon). Checked in screenshots of a throw-away copy, not on the owner's desktop.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine
