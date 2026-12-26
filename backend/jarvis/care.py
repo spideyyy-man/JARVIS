@@ -145,7 +145,7 @@ class Care:
             self._follow_up()
 
     async def _low_memory(self, quiet: bool) -> None:
-        model = self.app.llm.primary
+        model = self.app.llm.local
         idle = self.app.bus.assistant_state == "idle" and time.time() - self.last_chat > IDLE_UNLOAD
         if idle and not self.unloaded and getattr(model, "keep_alive", "") and hasattr(model, "unload"):
             await model.unload()  # JARVIS's own share first; the next request loads it again (~50 s)

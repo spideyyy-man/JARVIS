@@ -20,7 +20,7 @@ from .knowledge import HashingEmbedder, KnowledgeBase, Memory, QueryEmbeddingCac
 from .shared_memory import SharedMemory
 from .agent_gateway import AgentGateway
 from .agent_activity import AgentActivity
-from .llm.base import FORCE_PROVIDER, LLMProvider, LLMRouter
+from .llm.base import FORCE_PROVIDER, PLAN, LLMProvider, LLMRouter
 from .llm import offline as offline_mod
 from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_context
 from .security import AuditLog, PathGuard, looks_secret
@@ -116,6 +116,7 @@ class Jarvis:
         self.offline = OfflineProvider(Env(home=self.settings.allowed_roots[0], default_project=lambda: self.db.get_setting("default_project", ""),
                                            workflows=self.automation.list))
         self.llm = LLMRouter(providers if providers is not None else self._build_providers(), on_event=self._llm_event, timeout=self.settings.llm_timeout)
+        self.llm.on_result = lambda provider, seconds, error: byok.note(self, provider, seconds, error)
         self.stt, self.tts = build_voice(self.settings)
         self.voice = VoiceService(self)  # offline wake word + speech recognition; started by the desktop app
         # which projects have AI agents (Claude Code, Codex, Gemini CLI...) working on them; scanned in the background
@@ -153,7 +154,7 @@ class Jarvis:
             chain.insert(0, compat) if want == "openai_compat" else chain.append(compat)
         if want != "offline":  # keys saved in Settings: after the local model, unless the user prefers them first
             at = 0
-            if s.prefer != "cloud" and want != "anthropic":
+            if byok.choice(self) != "cloud" and want != "anthropic":
                 chain.sort(key=lambda p: p.name != "openai_compat")  # local first
                 at = int(bool(chain) and chain[0].name == "openai_compat")
             chain[at:at] = byok.cloud_providers(self)
@@ -164,7 +165,7 @@ class Jarvis:
         """Rebuild the model chain after the user changed provider."""
         old = self.llm.primary
         self.llm.providers = self._build_providers()
-        self.llm._down_until.clear()
+        self.llm.wake_all()
         if old.name == "openai_compat" and self.llm.primary.name == "cloud" and hasattr(old, "unload"):
             await old.unload()  # the local model's memory is not needed now
         self.audit.record(actor="user", tool="settings.provider", level="confirm", decision="user-action",
@@ -173,9 +174,9 @@ class Jarvis:
     def _llm_event(self, type_: str, **data) -> None:
         self.bus.emit(type_, **data)
         # one warning per provider per half hour: a local model that is off would otherwise warn every minute
-        if not data.get("retrying") and time.monotonic() - self._warned.get(data["provider"], -1e9) > 1800:
-            self._warned[data["provider"]] = time.monotonic()
-            note = self.db.notify("warning", f"Language model '{data['provider']}' failed", f"{data['error']}" + (f" Falling back to '{data['next']}'." if data.get("next") else ""))
+        if not data.get("retrying") and not data.get("quiet") and time.monotonic() - self._warned.get(data["label"], -1e9) > 1800:
+            self._warned[data["label"]] = time.monotonic()
+            note = self.db.notify("warning", f"Language model '{data['label']}' failed", f"{data['error']}" + (f" Falling back to '{data['next_label']}'." if data.get("next") else ""))
             self.bus.emit("notification", notification=note)
 
     CAPABILITIES = {"screen_access": "Read and observe the screen (while enabled, Spideyy samples for changes every 5 seconds, briefly faster after changes; the background sampler does not retain screenshots or run OCR)",
@@ -269,7 +270,7 @@ class Jarvis:
         await asyncio.to_thread(self.voice.stop)
         self.workspace.stop()
         await self.perception_sampler.stop()
-        primary = self.llm.primary
+        primary = self.llm.local
         if getattr(primary, "keep_alive", "") and hasattr(primary, "unload"):
             await primary.unload()  # give the model's memory back when JARVIS quits
         await self.monitor.stop()
@@ -385,6 +386,8 @@ class Jarvis:
             return self._finish(conversation_id, self._known_name_answer(), {"provider": "memory", "memory_lookup": True})
 
         use_fast_path = actor == "chat" and self.fast_path_applies(text)
+        # which AI takes this request; kept for the whole turn, so the agent mode cannot change halfway
+        PLAN.set(None if use_fast_path else await byok.plan(self, byok.is_big(text)))
         # Only exact deterministic small talk is context-free. Keep the full
         # memory path for tool requests, contextual questions and disabled fast mode.
         context_free = (actor == "chat" and (use_fast_path or self.llm.primary.name == "offline")
@@ -449,7 +452,8 @@ class Jarvis:
                                                                   context_note="\n\n".join(notes), actor=actor, on_text=on_text)
             else:
                 via_english = None
-                result = await self.agents.run(self.root_agent(pinned_offline=pin is not None), text, conversation_id=conversation_id, history=history,
+                started = self.db.one("SELECT agent FROM tasks WHERE id=?", (resume_task_id,)) if resume_task_id else None  # a task goes on as it began
+                result = await self.agents.run(started["agent"] if started else self.root_agent(pinned_offline=pin is not None), text, conversation_id=conversation_id, history=history,
                                                context_note="\n\n".join(notes), actor=actor, on_text=on_text,
                                                resume_task_id=resume_task_id)
         except asyncio.CancelledError:
@@ -652,12 +656,14 @@ class Jarvis:
     def root_agent(self, pinned_offline: bool = False) -> str:
         """team: orchestrator + specialists (least privilege, 4+ model calls per action).
         flat: one agent with a shortlist drawn from every tool (2 model calls per action). 'auto' picks flat for
-        local OpenAI-compatible models, where each call is slow, and team otherwise. The rule engine always uses team."""
+        local OpenAI-compatible models, where each call is slow, and for everyday requests to a hosted one (half the calls, so
+        a free daily limit lasts twice as long); team otherwise. The rule engine always uses team."""
         if pinned_offline or self.llm.current().name == "offline":
             return "orchestrator"
         mode = self.settings.agent_mode
         if mode == "auto":
-            mode = "flat" if self.llm.current().name == "openai_compat" else "team"
+            name, turn = self.llm.current().name, PLAN.get()
+            mode = "flat" if name == "openai_compat" or (name == "cloud" and turn and not turn[1]) else "team"
         return "assistant" if mode == "flat" else "orchestrator"
 
     def translation_language(self, text: str) -> str | None:

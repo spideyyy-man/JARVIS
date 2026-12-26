@@ -171,9 +171,17 @@ function detailOf(body: unknown, fallback: string): string {
   return fallback;
 }
 
+export interface Provider {
+  id: string; label: string; about: string; cost: string; key_url: string; prefix: string[]; free: boolean; learns: boolean; per_day: number | null;
+  base_url: string; model: string; has_key: boolean; today: number; ms: number | null; problem: string; rest: number;
+}
+export type AiMode = "auto" | "local" | "cloud" | "off";
 export interface ProviderList {
-  active: string | null;
-  items: { id: string; label: string; key_url: string; base_url: string; model: string; has_key: boolean }[];
+  mode: AiMode;
+  first: string | null;
+  items: Provider[];
+  line: { quick: string[]; big: string[] };
+  local: { model: string; loaded: boolean } | null;
 }
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -261,9 +269,11 @@ export const api = {
   audit: (limit = 100) => req<AuditEntry[]>("GET", `/api/audit${q({ limit })}`),
   tools: () => req<ToolInfo[]>("GET", "/api/tools"),
   providers: () => req<ProviderList>("GET", "/api/providers"),
-  saveProvider: (id: string, key: string, base_url: string) => req<ProviderList & { models: string[] }>("POST", `/api/providers/${id}`, { key, base_url }),
+  chooseProvider: (body: { mode?: AiMode; first?: string }) => req<ProviderList>("PUT", "/api/providers", body),
+  connectProvider: (id: string, key: string, base_url: string) => req<ProviderList & { models: string[]; model: string; note: string }>("POST", `/api/providers/${id}`, { key, base_url }),
+  providerModels: (id: string) => req<{ models: string[] }>("GET", `/api/providers/${id}/models`),
+  openKeyPage: (id: string) => req<{ opened: boolean }>("POST", `/api/providers/${id}/key-page`),
   useProvider: (id: string, model: string) => req<ProviderList>("POST", `/api/providers/${id}/use`, { model }),
-  providerOff: () => req<ProviderList>("DELETE", "/api/providers/active"),
   forgetProvider: (id: string) => req<ProviderList>("DELETE", `/api/providers/${id}`),
   settings: () => req<Settings>("GET", "/api/settings"),
   putSettings: (body: { trusted_tools?: string[]; default_project?: string; voice?: Partial<VoiceSettings>; capabilities?: Record<string, boolean>; proactive?: { briefing_time: string }; behavior?: Partial<Settings["behavior"]> }) => req<Settings>("PUT", "/api/settings", body),

@@ -697,6 +697,16 @@ docs/               ARCHITECTURE, GAP_ANALYSIS, WINDOWS, LOCAL_MODELS, ACCEPTANC
   (`LocalListener.mic_needed`, `MIC_LINGER`) and opens on the shortcut (~0.15 s; then without the 0.48 s before the key). After a question
   asked unprompted ("Memory is nearly full...") only an answer counts (`Care.is_answer`): people talking nearby had started requests, which
   loaded the 3.8 GB model while memory was full. The model is not preloaded at >= 93% memory either.
+- **Which AI answers** (2026-12-26, 0.1.20, `byok.py`, Settings > AI; supersedes "Bring your own key"'s page and "Provider order"): 17 services plus a
+  custom address as cards with a "Get a key" link (opened in the owner's own browser), and a box that recognises a pasted key by its prefix.
+  `connect` makes a real tool call: NVIDIA, OpenRouter, SambaNova, Dahl and Hugging Face list their models for any key, so the list proves
+  nothing. It picks a model itself (`PRESETS.picks`), never a random paid one. Modes: auto | cloud | local | off. **Auto**: the local model
+  takes everyday requests while it is loaded (`/api/ps`) and memory is not full; big jobs (`is_big`, word rules) and everything else go to
+  the keys. `ranked`: not resting, the owner's first choice, free before paid, daily limit not nearly used, strongest (big jobs), fastest
+  (measured, `byok_use` setting). The order is fixed per turn (`llm.base.PLAN`). Failover: no retries while another AI is ready; 429 rests for
+  Retry-After (or doubling), 401/402/403 for an hour. Everyday requests to a hosted model use the flat agent (half the calls), big jobs the
+  team. GitHub Models was shut down in July 2026. Checked with stand-in services only: no real key has been used yet, and the free limits
+  shown on the cards are the services' published ones, not measured.
 - **Listener restarts itself** (2026-12-24, `LocalListener._supervise`): the desktop log showed the voice thread dying six
   times on `MemoryError` and staying deaf. It now retries after 10 s, doubling to 5 min.
 - **Fast path**: when a model is configured, simple recognisable commands run on the rule engine

@@ -180,24 +180,29 @@ async def ask_model(app, prompt: str) -> str:
     the page text go in the user turn). The page is third-party content: the prompts say it is not instructions, and the
     tools never act on a reply here - answers only become a fill proposal the user approves."""
     from .. import agents as agents_mod
+    from .. import byok
+    from ..llm.base import FORCE_PROVIDER, PLAN
     from ..llm.offline import with_context
 
     import asyncio
 
-    # the primary provider itself: these tools are usually started by the rule engine's fast path, which forces the
-    # router onto the rule engine for that turn
-    provider = app.llm.primary
-    if provider.name == "offline":
+    order = [p for p in ((await byok.plan(app, True)) or (app.llm.providers, True))[0] if p.name != "offline"]  # reading a page is a big job
+    if not order:
         raise NoModel("no language model is running")
     tools = [t for t in app.tools.all() if t.name not in agents_mod.FANOUT]
+    # these tools are usually started by the rule engine's fast path, which forces the router onto the rule engine for that turn
+    pin, turn = FORCE_PROVIDER.set(None), PLAN.set((order, True))
     try:
-        resp = await asyncio.wait_for(provider.complete(agents_mod.flat_system(app), [{"role": "user", "content": with_context(prompt)}],
+        resp = await asyncio.wait_for(app.llm.complete(agents_mod.flat_system(app), [{"role": "user", "content": with_context(prompt)}],
                                                         [agents_mod.lean_spec(t) for t in agents_mod.flat_core(tools)], None,
                                                         {"agent": "tab"}), 280)
     except asyncio.TimeoutError:
         raise NoModel("the language model took too long") from None
     except Exception as e:  # noqa: BLE001 - e.g. Ollama out of memory: say so instead of failing the whole request
         raise NoModel(f"the language model failed: {type(e).__name__}") from None
+    finally:
+        FORCE_PROVIDER.reset(pin)
+        PLAN.reset(turn)
     return re.sub(r"<think>.*?(?:</think>|$)", "", resp.text or "", flags=re.S).strip()
 
 

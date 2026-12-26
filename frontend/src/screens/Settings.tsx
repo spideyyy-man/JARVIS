@@ -22,7 +22,7 @@ function useVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-const TABS = [["voice", "Voice", Mic], ["model", "Model", Cpu], ["permissions", "Permissions", ShieldCheck], ["activity", "Activity", History], ["more", "More", SlidersHorizontal]] as const;
+const TABS = [["voice", "Voice", Mic], ["model", "AI", Cpu], ["permissions", "Permissions", ShieldCheck], ["activity", "Activity", History], ["more", "More", SlidersHorizontal]] as const;
 
 export function SettingsScreen() {
   const rev = useStore((s) => s.rev.approval + s.rev.tool);
@@ -165,19 +165,11 @@ export function SettingsScreen() {
           </>}
         </>}
         {tab === "model" && <>
-          <Panel title="Language model" icon={<Cpu size={14} />} testid="llm-settings">
-            <Loading error={settings.error} loading={settings.loading} empty={!s} />
-            {s && (
-              <>
-                <div className="chips">{s.llm.chain.map((p, i) => <span key={p.name} className={`badge ${i === 0 ? "cyan" : ""}`}>{i + 1}. {p.name} · {p.model}</span>)}</div>
-                {s.llm.degraded
-                  ? <div className="note note-warning" data-testid="llm-degraded">Running on the offline rule engine only. It handles a fixed set of requests and cannot reason. Set <span className="num">ANTHROPIC_API_KEY</span> (or a local model URL) and restart.</div>
-                  : <div className="note note-success">A language model is configured. The offline engine is the automatic fallback.</div>}
-                <dl className="kv"><dt>Embeddings</dt><dd className="num">{s.embedder}</dd><dt>Web search</dt><dd className="num">{s.search_provider}</dd><dt>Speech</dt><dd className="num" data-testid="speech-providers">stt {s.speech.stt} · tts {s.speech.tts}</dd><dt>Images</dt><dd className="num">{s.image_provider}</dd></dl>
-              </>
-            )}
-          </Panel>
           <Providers onChange={settings.reload} />
+          <Panel title="Other parts" icon={<Cpu size={14} />} testid="llm-settings">
+            <Loading error={settings.error} loading={settings.loading} empty={!s} />
+            {s && <dl className="kv"><dt>Embeddings</dt><dd className="num">{s.embedder}</dd><dt>Web search</dt><dd className="num">{s.search_provider}</dd><dt>Speech</dt><dd className="num" data-testid="speech-providers">stt {s.speech.stt} · tts {s.speech.tts}</dd><dt>Images</dt><dd className="num">{s.image_provider}</dd></dl>}
+          </Panel>
         </>}
         {tab === "permissions" && <>
         <Panel title="Capabilities" icon={<ShieldQuestion size={14} />} testid="capabilities">

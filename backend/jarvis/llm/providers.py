@@ -84,11 +84,11 @@ class AnthropicProvider:
                         on_text(text)
                 msg = await stream.get_final_message()
         except a.AuthenticationError as e:
-            raise LLMError(f"Anthropic authentication failed: {e}") from e
+            raise LLMError(f"Anthropic authentication failed: {e}", status=401) from e
         except a.RateLimitError as e:
-            raise LLMError(f"Anthropic rate limit: {e}", retryable=True) from e
+            raise LLMError(f"Anthropic rate limit: {e}", retryable=True, status=429, retry_after=_seconds(e.response.headers.get("retry-after"))) from e
         except a.APIStatusError as e:
-            raise LLMError(f"Anthropic API error {e.status_code}: {e}", retryable=e.status_code >= 500) from e
+            raise LLMError(f"Anthropic API error {e.status_code}: {e}", retryable=e.status_code >= 500, status=e.status_code) from e
         except a.APIConnectionError as e:
             raise LLMError(f"Cannot reach Anthropic API: {e}", retryable=True) from e
         except ValueError as e:  # un-parseable streamed tool input
@@ -124,6 +124,7 @@ class OpenAICompatProvider:
         self.max_tokens = max_tokens
         # OpenAI-style reasoning_effort ("none" turns a thinking model's hidden reasoning off; Ollama honours it)
         self.reasoning = reasoning
+        self.patience = 600.0  # seconds without a single byte before giving up; a local model may think that long
 
     def _tool_specs(self, tools: list[dict]) -> list[dict]:
         return [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]
@@ -149,6 +150,15 @@ class OpenAICompatProvider:
             raise LLMError(f"Cannot reach {self.base_url}: {e}", retryable=True) from e
         self._raise_for_status(r.status_code, r.text)
         return r.json().get("usage") or {}
+
+    async def loaded(self) -> bool:
+        """Is the model in memory now, so that it can answer without a slow start? Servers other than Ollama cannot say: yes if they answer."""
+        try:
+            async with httpx.AsyncClient(timeout=1.5, transport=self.transport, verify=tls()) as client:
+                r = await client.get(f"{self.base_url.removesuffix('/v1')}/api/ps")
+            return r.status_code != 200 or any(str(m.get("name", "")).split(":")[0] == self.model.split(":")[0] for m in r.json().get("models") or [])
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return False
 
     async def unload(self) -> None:
         """Ask Ollama to free the model's memory now (best effort; other servers have no such call)."""
@@ -186,7 +196,7 @@ class OpenAICompatProvider:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         url = f"{self.base_url}/chat/completions"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), transport=self.transport, verify=tls()) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(self.patience, connect=10), transport=self.transport, verify=tls()) as client:
                 if self.stream:
                     resp = await self._streamed(client, url, {**body, "stream": True, "stream_options": {"include_usage": True}}, headers, on_text)
                     if resp.text or resp.tool_calls:
@@ -196,7 +206,7 @@ class OpenAICompatProvider:
         except httpx.HTTPError as e:
             # nothing listening (Ollama off): go to the next provider now, not after two more tries
             raise LLMError(f"Cannot reach {self.base_url}: {e}", retryable=not isinstance(e, httpx.ConnectError)) from e
-        self._raise_for_status(r.status_code, r.text)
+        self._raise_for_status(r.status_code, r.text, r.headers)
         msg = r.json()["choices"][0]["message"]
         calls = [ToolCall(c.get("id") or f"call_{i}", c["function"]["name"], self._args(c["function"].get("arguments"))) for i, c in enumerate(msg.get("tool_calls") or [])]
         text = _strip_think(msg.get("content") or "")
@@ -204,9 +214,10 @@ class OpenAICompatProvider:
             on_text(text)
         return LLMResponse(text=text, tool_calls=calls, provider=self.name, model=self.model, usage=_usage(r.json().get("usage")))
 
-    def _raise_for_status(self, status: int, text: str) -> None:  # noqa: D401
+    def _raise_for_status(self, status: int, text: str, headers=None) -> None:  # noqa: D401
         if status >= 400:
-            raise LLMError(f"{self.base_url} returned {status}: {text[:200]}", retryable=status in (408, 429) or status >= 500)
+            raise LLMError(f"{self.base_url} returned {status}: {text[:200]}", retryable=status in (408, 429) or status >= 500, status=status,
+                           retry_after=_seconds((headers or {}).get("retry-after")))
 
     @staticmethod
     def _args(raw):
@@ -224,7 +235,7 @@ class OpenAICompatProvider:
         t0, first = time.time(), None
         async with client.stream("POST", url, json=body, headers=headers) as r:
             if r.status_code >= 400:
-                self._raise_for_status(r.status_code, (await r.aread()).decode(errors="replace"))
+                self._raise_for_status(r.status_code, (await r.aread()).decode(errors="replace"), r.headers)
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -263,6 +274,14 @@ class OpenAICompatProvider:
         out = _usage(usage)
         out.update(seconds=round(time.time() - t0, 1), first_token=round(first - t0, 1) if first else None)
         return LLMResponse(text=_strip_think(text), tool_calls=calls, provider=self.name, model=self.model, usage=out)
+
+
+def _seconds(value: str | None) -> float:
+    """A Retry-After header; its rare date form counts as "not said"."""
+    try:
+        return max(0.0, float(value or 0))
+    except ValueError:
+        return 0.0
 
 
 def _usage(u: dict | None) -> dict:

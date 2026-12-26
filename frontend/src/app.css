@@ -120,6 +120,38 @@ h1, .panel-head h2, .card h2 { font-family: var(--voice); font-stretch: condense
 .kv dt { color: var(--text-3); white-space: nowrap; }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---- settings, AI: who answers hangs on one thread, first at the top; below it one card per service ---- */
+.ai-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; }
+.ai-modes label { display: flex; gap: 10px; padding: 12px; background: var(--bg); border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
+.ai-modes label:hover { border-color: var(--line-strong); }
+.ai-modes label.on { background: var(--panel-hi); border-color: var(--hot); }
+.ai-modes label:focus-within { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.ai-modes input { align-self: flex-start; flex: none; width: 15px; height: 15px; margin: 4px 0 0; accent-color: var(--hot); outline: none; }
+.ai-modes b, .ai-line b { display: block; font-weight: 600; }
+.ai-modes small, .ai-line small, .ai-card small, .ai-paste small { display: block; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.ai-line-head { margin-top: 8px; }
+.panel h3 { font: 700 condensed 17px/1.2 var(--voice); }
+.ai-line { list-style: none; margin: 0; padding: 0; }
+.ai-line li { position: relative; display: flex; align-items: flex-start; gap: 12px; padding-bottom: 16px; }
+.ai-line li:last-child { padding-bottom: 0; }
+.ai-line li:not(:last-child)::before { content: ""; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: var(--hot); }
+.ai-line li > .badge { margin-top: 8px; }
+.ai-line small { overflow-wrap: anywhere; }
+.ai-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); color: var(--ink); font: 700 condensed 17px/1 var(--voice); }
+.panel .ai-problem { color: var(--amber); }
+.ai-ok, .panel .ai-free { color: var(--green); }
+.ai-paste { display: grid; gap: 8px; padding: 14px; background: var(--bg); border-radius: var(--radius-sm); }
+.ai-paste label { font-weight: 500; }
+.panel-body > section { display: grid; gap: 10px; margin-top: 8px; }
+.ai-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-flow: dense; gap: 10px; }
+.ai-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; background: var(--bg); border-radius: var(--radius-sm); }
+.ai-card > small { margin-top: -4px; }
+.ai-card.open { grid-column: 1 / -1; background: var(--panel-hi); }
+.ai-card h4 { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.ai-top { display: flex; align-items: flex-start; gap: 10px; }
+.ai-top small { overflow-wrap: anywhere; }
+.ai-actions { display: flex; gap: 8px; margin-top: auto; }
 input[type="range"] { width: 100%; accent-color: var(--hot); }
 
 @media (max-width: 600px) {

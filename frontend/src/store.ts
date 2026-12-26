@@ -197,7 +197,9 @@ export function initStore() {
     const st = (e.status ?? {}) as { running?: boolean; state?: string };
     voice.setLocal(!!st.running, st.state ?? "");
   });
-  bus.on("llm.failover", (e) => pushToast("warning", `Language model '${String(e.provider)}' failed`, `${String(e.error ?? "")}${e.next ? ` — switching to '${String(e.next)}'` : ""}`));
+  bus.on("llm.failover", (e) => {
+    if (!e.quiet) pushToast("warning", `${String(e.label ?? e.provider)} did not answer`, `${String(e.error ?? "")}${e.next ? `. Trying ${String(e.next_label ?? e.next)}.` : ""}`);
+  });
   void bootstrap();
 }
 

@@ -71,6 +71,11 @@ class ModelIn(BaseModel):
     model: str = ""
 
 
+class ChoiceIn(BaseModel):
+    mode: str | None = None
+    first: str | None = None
+
+
 class SettingsIn(BaseModel):
     trusted_tools: list[str] | None = None
     default_project: str | None = None
@@ -467,7 +472,7 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
         conversation_id = task.get("conversation_id")
         if not conversation_id:
             raise HTTPException(409, "This task has no conversation to resume in")
-        if task.get("agent") != j.root_agent():
+        if task.get("agent") not in (j.root_agent(), "assistant", "orchestrator"):
             raise HTTPException(409, "The active agent mode differs from the original task; resume it in its original mode")
         original = j.db.one(
             "SELECT content FROM messages WHERE conversation_id=? AND role='user' AND created<=? ORDER BY created DESC LIMIT 1",
@@ -642,31 +647,47 @@ def create_app(jarvis: Jarvis | None = None) -> FastAPI:
     # -- the user's own API keys (only this UI reaches these; a key is never sent back) --------
     @app.get("/api/providers")
     async def get_providers():
-        return byok.listing(j.db)
+        return await byok.listing(j)
+
+    @app.put("/api/providers")
+    async def choose_provider(body: ChoiceIn):
+        byok.choose(j, body.mode, body.first)
+        await j.switch_model()
+        return await byok.listing(j)
 
     @app.post("/api/providers/{pid}")
-    async def save_provider(pid: str, body: ProviderIn):
-        models = await byok.save(j, pid, body.key, body.base_url)
-        await j.switch_model()  # a replaced key takes effect at once
-        return {"models": models, **byok.listing(j.db)}
+    async def connect_provider(pid: str, body: ProviderIn):
+        try:
+            done = await byok.connect(j, pid, body.key, body.base_url)
+        finally:
+            await j.switch_model()  # a replaced key takes effect at once
+        return {**done, **await byok.listing(j)}
+
+    @app.get("/api/providers/{pid}/models")
+    async def provider_models(pid: str):
+        return {"models": await byok.save(j, pid)}
+
+    @app.post("/api/providers/{pid}/key-page")
+    async def open_key_page(pid: str):
+        """In the user's own browser, where they are signed in; this window has a profile of its own."""
+        import webbrowser
+
+        url = byok.PRESETS.get(pid, {}).get("key_url")
+        if not url:
+            raise HTTPException(404, "No key page for this service")
+        return {"opened": await asyncio.to_thread(webbrowser.open, url)}
 
     @app.post("/api/providers/{pid}/use")
     async def use_provider(pid: str, body: ModelIn):
         await byok.use(j, pid, body.model)
         await j.switch_model()
-        return byok.listing(j.db)
-
-    @app.delete("/api/providers/active")
-    async def provider_off():
-        byok.off(j)
-        await j.switch_model()
-        return byok.listing(j.db)
+        return await byok.listing(j)
 
     @app.delete("/api/providers/{pid}")
     async def forget_provider(pid: str):
         byok.forget(j, pid)
         await j.switch_model()
-        return byok.listing(j.db)
+        return await byok.listing(j)
 
     @app.get("/api/settings")
     async def get_settings():
