@@ -73,7 +73,7 @@ jobs:
           sha256sum jarvis-windows-bundle.zip > jarvis-windows-bundle.zip.sha256
 
       - name: Upload deployment bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jarvis-windows-bundle-${{ github.sha }}
           path: |
