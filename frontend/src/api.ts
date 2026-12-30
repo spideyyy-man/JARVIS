@@ -19,6 +19,7 @@ export interface Status {
   llm: LlmInfo;
   running_agents: RunningAgent[];
   pending_approvals: number;
+  emergency_stop?: boolean;
   voice: Partial<VoiceSettings> & { stt: string; tts: string; wake_word: string };
   version: string;
   time: number;
@@ -57,7 +58,8 @@ export interface Task {
   plan: PlanStep[]; result?: string; evaluation: Evaluation; created: number; updated?: number;
 }
 export interface AgentMessage { id: string; task_id: string; sender: string; recipient: string; type: string; content: string; data: Record<string, unknown>; created: number }
-export interface TaskDetail extends Task { messages: AgentMessage[]; subtasks: Task[] }
+export interface RecoveryStatus { state: string; unfinished_batches: string[]; pending_approvals: string[]; uncertain_approvals: string[]; automatic_replay: boolean }
+export interface TaskDetail extends Task { recovery: RecoveryStatus; messages: AgentMessage[]; subtasks: Task[] }
 export interface Conversation extends Omit<ConversationSummary, "messages"> { messages: Message[]; tasks: Task[] }
 export interface SearchHit { id: string; conversation_id: string; role: string; created: number; title: string; snippet: string }
 export interface AgentInfo {
@@ -201,6 +203,8 @@ export const api = {
   chat: (text: string, conversation_id: string, source: "text" | "voice" = "text") =>
     req<{ conversation_id: string; streaming: boolean }>("POST", "/api/chat", { text, conversation_id, source }),
   cancelChat: (id: string) => req<{ cancelled: boolean }>("POST", `/api/chat/${enc(id)}/cancel`),
+  emergencyStop: () => req<{ stopped: boolean; active_tasks_cancelled: number }>("POST", "/api/emergency-stop"),
+  resetEmergencyStop: () => req<{ stopped: boolean }>("POST", "/api/emergency-stop/reset"),
   voiceListen: () => req<{ ok: boolean; reason?: string }>("POST", "/api/voice/listen"),
   voiceEnroll: () => req<{ ok: boolean; message: string }>("POST", "/api/voice/enroll"),
   connector: () => req<{ connected: boolean; browser: string; version: string; key: string; port: number; pairing: boolean;
@@ -217,6 +221,7 @@ export const api = {
   agents: () => req<AgentInfo[]>("GET", "/api/agents"),
   tasks: () => req<Task[]>("GET", "/api/tasks"),
   task: (id: string) => req<TaskDetail>("GET", `/api/tasks/${enc(id)}`),
+  resumeTask: (id: string) => req<{ resumed: boolean; streaming: boolean; task_id: string; conversation_id: string }>("POST", `/api/tasks/${enc(id)}/resume`),
   agentMessages: () => req<AgentMessage[]>("GET", "/api/agent-messages"),
   systemStats: () => req<SystemStats>("GET", "/api/system/stats"),
   systemHistory: () => req<{ points: MetricPoint[]; summary: HistorySummary }>("GET", "/api/system/history"),

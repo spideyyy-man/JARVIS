@@ -366,3 +366,21 @@ def test_doctor_reports_model_tool_calling_and_local_abilities(home, tmp_path):
     plain = make(home, tmp_path / "b")
     plain_results = {r["name"]: r for r in run(diagnose(plain, online=False))}
     assert plain_results["Language model"]["status"] == "warn" and "qwen2.5:3b" in plain_results["Language model"]["fix"]
+
+
+def test_two_brain_router_sends_simple_commands_fast_and_complex_work_to_planner(home, tmp_path):
+    llm = ScriptedLLM([("I will assess the performance and recommend upgrades.", [])])
+    j = make(home, tmp_path, providers=[llm, None])
+    j.llm.providers = [llm, j.offline]
+
+    fast = run(j.chat("turn the volume up"))
+    assert fast["routing"]["mode"] == "fast"
+    assert fast["routing"]["matched_tool"] == "system_control"
+    assert fast["provider"] == "offline"
+    assert llm.seen == []  # main planning brain was not called for a deterministic command
+
+    planned = run(j.chat("analyze my computer performance and recommend upgrades"))
+    assert planned["routing"]["mode"] == "planner"
+    assert planned["routing"]["complexity"] >= 2
+    assert planned["provider"] == "scripted"
+    assert len(llm.seen) == 1

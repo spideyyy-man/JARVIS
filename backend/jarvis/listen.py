@@ -221,6 +221,18 @@ def resolve_tamil_model(models_dir: Path, choice: str) -> str | None:
     return choice if re.fullmatch(r"(?:tiny|base|small|medium|large-v\d)(?:\.en)?", choice) else None
 
 
+def resolve_indicconformer_tamil(models_dir: Path) -> tuple[str, str] | None:
+    """Return the installed int8 IndicConformer Tamil ONNX model and its shared tokenizer."""
+    root = Path(models_dir) / "indicconformer-ta"
+    model, tokens = root / "ta" / "model.int8.onnx", root / "tokens.txt"
+    return (str(model), str(tokens)) if model.is_file() and tokens.is_file() else None
+
+
+def has_latin_words(text: str) -> bool:
+    """Whether a Tamil transcript contains English/Latin words that should retain Shruti's mixed-script output."""
+    return bool(re.search(r"(?<![A-Za-z])[A-Za-z]{2,}(?![A-Za-z])", text))
+
+
 def download_wake_model(models_dir: Path, log=print) -> bool:
     """The "Jarvis" keyword spotter (~17 MB archive, checksum-checked) into <models>/kws; skips it when present."""
     import hashlib
@@ -315,6 +327,8 @@ class LocalListener:
         # Keep the known Tamil Whisper model available as a failure fallback and for language second opinions.
         self.tamil_source = (resolve_tamil_model(self.models_dir, "tamil-small") or "") if tamil_model == "shruti-tamil" else (resolve_tamil_model(self.models_dir, tamil_model) or "")
         self.tamil_trained = bool(self.tamil_source) and self.tamil_source != model_size
+        self.indicconformer_paths = resolve_indicconformer_tamil(self.models_dir) if tamil_model == "shruti-tamil" else None
+        self._indicconformer = None
         self._tamil = None
         self._shruti = None
         # all cores: measured on the owner's laptop under load, 8 threads took 4-8 s per request where 4 took ~15 s
@@ -670,12 +684,14 @@ class LocalListener:
         model = f"whisper-{self.english_size} (English)" if self.english_size else f"whisper-{self.fast_size}"
         if self.shruti_source:
             model += " + shruti-tamil (Tamil + English)"
+            if self.indicconformer_paths:
+                model += " + IndicConformer Tamil int8 (native Tamil)"
         elif self.tamil_trained:
             model += " + tamil-small (Tamil)"
         elif self.model_size != self.fast_size:
             model += f" + {self.model_size} (Tamil)"
         return {"state": self.state, "error": self.error, "model": model,
-                "tamil_backend": "shruti-tamil" if self.shruti_source else self.tamil_name,
+                "tamil_backend": ("shruti-tamil+indicconformer-ta-int8" if self.indicconformer_paths else "shruti-tamil") if self.shruti_source else self.tamil_name,
                 "speech_model_ready": self._whisper_ready.is_set(),
                 "wake_phrase": "Jarvis", "wake_detector": "keyword spotter" if getattr(self, "spotter_ready", False) else "speech check",
                 "talking": self._jarvis_talking, "stats": dict(self.stats), "last": self.last,
@@ -761,6 +777,34 @@ class LocalListener:
 
                 self._shruti = Whistle(self.shruti_source)
             return self._shruti
+
+
+    def _indicconformer_transcribe(self, audio) -> str:
+        """Run the lazy-loaded int8 Tamil CTC model. It is reserved for native-script, non-code-switched Tamil."""
+        if not self.indicconformer_paths:
+            raise RuntimeError("IndicConformer Tamil model is not installed")
+        with self._accurate_lock:
+            if self._indicconformer is None:
+                import sherpa_onnx
+
+                model_path, tokens_path = self.indicconformer_paths
+                self._indicconformer = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
+                    model=model_path,
+                    tokens=tokens_path,
+                    num_threads=max(1, min(4, self.threads)),
+                    sample_rate=RATE,
+                    feature_dim=80,
+                    decoding_method="greedy_search",
+                    provider="cpu",
+                )
+            recognizer = self._indicconformer
+        stream = recognizer.create_stream()
+        stream.accept_waveform(RATE, __import__("numpy").ascontiguousarray(audio, dtype="float32"))
+        recognizer.decode_stream(stream)
+        text = str(stream.result.text or "").strip()
+        if not text or not re.search(r"[\u0B80-\u0BFF]", text):
+            raise ValueError("IndicConformer returned empty or non-Tamil-script output")
+        return text
 
     @property
     def tamil_name(self) -> str:
@@ -1163,6 +1207,20 @@ class LocalListener:
             model, model_used, extra = self._accurate_model(), self.model_size, {}
         else:
             model, model_used, extra = self._whisper, self.fast_size, ({"initial_prompt": VOCABULARY} if lang == "en" else {})
+        indicconformer_used = False
+        indicconformer_attempted = False
+        # IndicConformer is materially better on native-script Tamil read speech; Shruti is better when English
+        # words must remain in Latin script. Use Shruti's transcript as a lightweight script/code-switch router.
+        if shruti_result is not None and self.indicconformer_paths and not has_latin_words(text):
+            indicconformer_attempted = True
+            try:
+                indic_text = self._indicconformer_transcribe(audio)
+                text = indic_text
+                model_used = "indicconformer-ta-int8"
+                indicconformer_used = True
+                no_speech, logprob = 0.0, 0.0  # CTC output has no Whisper-style confidence score
+            except Exception as exc:  # noqa: BLE001 - preserve Shruti transcript if the specialist is unavailable
+                self.log("IndicConformer Tamil fallback", error=f"{type(exc).__name__}: {exc}")
         if shruti_result is None:
             segments = list(model.transcribe(audio, language=lang, **{**opts, **extra})[0])
             text = " ".join(s.text.strip() for s in segments)
@@ -1200,6 +1258,10 @@ class LocalListener:
                     "model": model_used, "fast_seconds": round(detect_s, 1)}
         if shruti_attempted:
             info_out["language_recheck"] = "shruti-tamil"
+        if indicconformer_attempted:
+            info_out["tamil_script_router"] = "indicconformer-ta-int8"
+        if indicconformer_used:
+            info_out["confidence_available"] = False
         if shruti_result is not None and shruti_result.get("decode_tps") is not None:
             info_out["decode_tps"] = round(float(shruti_result["decode_tps"]), 1)
         if is_noise(text, no_speech, logprob):

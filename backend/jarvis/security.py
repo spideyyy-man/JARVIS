@@ -119,7 +119,10 @@ class PathGuard:
 
     def is_sensitive(self, path: Path) -> bool:
         """True for anything a tool must not read or list: credentials, and the user's blocked folders."""
-        if SENSITIVE_PARTS & set(path.parts):
+        # Windows paths are case-insensitive; compare directory names case-insensitively
+        # on every platform so a differently-cased path cannot bypass the same policy.
+        parts = {part.casefold() for part in path.parts}
+        if SENSITIVE_PARTS & parts:
             return True
         if self.blocked and self.is_blocked(path.absolute()):
             return True
@@ -140,7 +143,7 @@ class PathGuard:
         if write:
             if path == self.data_dir or (self.data_dir in path.parents and (self.data_dir / "reports") not in [path, *path.parents]):
                 raise SecurityError("JARVIS will not modify its own data directory")
-            if ".git" in path.parts:
+            if any(part.casefold() == ".git" for part in path.parts):
                 raise SecurityError("Direct writes inside .git are not allowed")
             if path in self.roots:
                 raise SecurityError("Refusing to modify an allowed root itself")

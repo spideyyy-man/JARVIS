@@ -202,8 +202,8 @@ def round_window(win: tk.Toplevel, border: str) -> None:
 
 
 class Overlay:
-    def __init__(self, api: Api, settings, parent_pid: int | None = None):
-        self.api, self.settings, self.parent_pid = api, settings, parent_pid
+    def __init__(self, api: Api, settings, parent_pid: int | None = None, parent_started: float | None = None):
+        self.api, self.settings, self.parent_pid, self.parent_started = api, settings, parent_pid, parent_started
         self.data: dict | None = None
         self.updates: queue.Queue = queue.Queue()
         self.pinned = False
@@ -500,7 +500,7 @@ class Overlay:
             except (urllib.error.URLError, OSError, ValueError):
                 misses += 1
                 self.updates.put(None)
-            if self.parent_pid and misses and not _alive(self.parent_pid):
+            if self.parent_pid and misses and not _alive(self.parent_pid, self.parent_started):
                 self.updates.put("quit")
                 return
             time.sleep(0.5)
@@ -845,21 +845,30 @@ def _lighter(color: str) -> str:
     return "#{:02x}{:02x}{:02x}".format(*(min(255, int(v + (255 - v) * 0.18)) for v in (r, g, b)))
 
 
-def _alive(pid: int) -> bool:
+def _alive(pid: int, expected_start: float | None = None) -> bool:
+    """Check process identity, not just PID: Windows may reuse a dead parent's PID."""
     try:
         import psutil
-
-        return psutil.pid_exists(pid)
-    except Exception:  # noqa: BLE001
-        return True
+    except Exception:  # noqa: BLE001 - preserve legacy PID-only behavior without psutil
+        return expected_start is None
+    try:
+        process = psutil.Process(pid)
+        if not process.is_running():
+            return False
+        return expected_start is None or abs(process.create_time() - expected_start) < 0.01
+    except psutil.NoSuchProcess:
+        return False
+    except Exception:  # noqa: BLE001 - fail closed when an expected identity cannot be verified
+        return expected_start is None
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="jarvis.overlay")
     ap.add_argument("--parent", type=int, default=None, help="exit when this process (the JARVIS desktop app) ends")
+    ap.add_argument("--parent-start", type=float, default=None, help="expected parent process creation time (prevents PID-reuse false ownership)")
     args = ap.parse_args(argv)
     s = load_settings()
-    Overlay(Api(s.port, s.api_token()), s, args.parent).run()
+    Overlay(Api(s.port, s.api_token()), s, args.parent, args.parent_start).run()
     return 0
 
 

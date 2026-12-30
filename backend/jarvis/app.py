@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -19,15 +20,17 @@ from .shared_memory import SharedMemory
 from .agent_gateway import AgentGateway
 from .agent_activity import AgentActivity
 from .llm.base import FORCE_PROVIDER, LLMProvider, LLMRouter
+from .llm.routing import RouteDecision, assess_route
 from .llm import offline as offline_mod
 from .llm.offline import Env, OfflineProvider, fast_talk, match_rules, with_context
-from .security import AuditLog, PathGuard, looks_secret
+from .security import AuditLog, PathGuard, SecurityError, looks_secret
 from .connector import ConnectorHub
 from .tools import browser, coding, desktop, everyday, files, images, personal, projects, research, system, tab, whatsapp
 from .tools.registry import ToolExecutor, ToolRegistry, ToolResult
 from .translate import NLLB, Translator, language_of
 from .voice import build_voice
 from .workspace import WorkspaceWatcher
+from .perception import PerceptionEngine
 
 AFFIRM_ALL = re.compile(r"^\s*(hey\s+)?(jarvis[,\s]+)?(approve all|yes to all|approve (them|these|everything)( all)?|approve for (this|the) (whole )?task|always allow( this)?( for (this|the) task)?)[\s.!]*$", re.I)
 MAX_CONTINUATIONS = 20
@@ -59,6 +62,7 @@ class Jarvis:
         self.translator = Translator(self.settings.translator_dir or self.settings.data_dir / "models" / "nllb-200-distilled-600M-ct2-int8")
         self.db = Database(self.settings.db_path)
         self.bus = EventBus()
+        self.perception = PerceptionEngine()
         self.audit = AuditLog(self.db)
         self.guard = PathGuard(self.settings.allowed_roots, self.settings.data_dir, self.settings.blocked_paths)
         self.embedder = make_embedder(self.settings)  # neural embedder for personal/project memory and RAG
@@ -105,13 +109,15 @@ class Jarvis:
         self.selftest = None  # the running/last self-test (selftest.py)
         self._chat_tasks: dict[str, asyncio.Task] = {}
         self._background: set[asyncio.Task] = set()
+        # A latched, process-wide stop gate. Thread-safe because desktop tools run in worker threads.
+        self.emergency_stop_event = threading.Event()
         self._continuations: dict[str, int] = {}
         self._continuing: set[str] = set()  # conversations with an automatic continuation running
         self._decisions: dict[str, int] = {}  # per conversation: approval decisions so far (numbered)
         self._continued: dict[str, int] = {}  # per conversation: the decisions the latest continuation already covers
         for name in ("delete_path", "run_command", "git_commit"):  # always ask, every time
             self.tools.get(name).grantable = False
-        for name in ("fetch_url", "web_search", "github_repo_info", "browser_open", "browser_read", "browser_click", "browser_fill", "screen_read", "clipboard_read", "weather"):
+        for name in ("fetch_url", "web_search", "github_repo_info", "browser_open", "browser_read", "browser_click", "browser_fill", "screen_read", "accessibility_read", "clipboard_read", "weather"):
             self.tools.get(name).untrusted_output = True
         for name in ("web_search", "fetch_url", "github_repo_info", "weather"):  # arguments leave the computer
             self.tools.get(name).outbound = True
@@ -329,7 +335,8 @@ class Jarvis:
         if actor == "chat" and self._NAME_QUESTION.match(text):
             return self._finish(conversation_id, self._known_name_answer(), {"provider": "memory", "memory_lookup": True})
 
-        use_fast_path = actor == "chat" and self.fast_path_applies(text)
+        route = self.route_request(text) if actor == "chat" else RouteDecision("planner", 0, "Non-chat actor.")
+        use_fast_path = actor == "chat" and route.use_fast_path
         # Only exact deterministic small talk is context-free. Keep the full
         # memory path for tool requests, contextual questions and disabled fast mode.
         context_free = (actor == "chat" and (use_fast_path or self.llm.primary.name == "offline")
@@ -405,7 +412,11 @@ class Jarvis:
             if self._chat_tasks.get(conversation_id) is asyncio.current_task():  # an interrupted turn ending late must not
                 self._chat_tasks.pop(conversation_id, None)                      # forget the newer turn (it could not be cancelled)
             self.bus.active_task = None
-        meta = {"task_id": result.task_id, "provider": result.provider, "tools": result.tools_used, "pending_approvals": result.pending_approvals,
+        routing = route.to_dict()
+        routing["provider_used"] = result.provider
+        routing["agent_mode"] = self.settings.agent_mode
+        meta = {"task_id": result.task_id, "provider": result.provider, "routing": routing,
+                "tools": result.tools_used, "pending_approvals": result.pending_approvals,
                 "errors": result.errors, "agents": sorted({t["agent"] for t in result.tools_used} | {"orchestrator"})}
         if via_english:
             meta["via_english"] = via_english
@@ -610,14 +621,21 @@ class Jarvis:
             on_text(reply)
         return result, {"language": lang, "request": english, "reply": english_reply}
 
-    def fast_path_applies(self, text: str) -> bool:
-        """True when a model is configured but this request is a simple command the rule engine can do instantly."""
-        if self.llm.primary.name == "offline" or not self.db.get_setting("fast_path", True) or len(text.split()) > 14:
-            return False
+    def route_request(self, text: str) -> RouteDecision:
+        """Fast decision brain: conservatively route deterministic commands vs the main planner."""
         hit = match_rules(text, self.offline.env)
-        if hit:
-            return hit[1][0] not in self.NOT_FAST
-        return fast_talk(text) is not None  # the time, the date, hello, thanks: no reason to wait for a model
+        return assess_route(
+            text,
+            primary_provider=self.llm.primary.name,
+            enabled=bool(self.db.get_setting("fast_path", True)),
+            rule_hit=hit,
+            fast_talk_hit=fast_talk(text),
+            not_fast=self.NOT_FAST,
+        )
+
+    def fast_path_applies(self, text: str) -> bool:
+        """Compatibility wrapper; all routing decisions now come from the explicit router."""
+        return self.route_request(text).use_fast_path
 
     def cancel(self, conversation_id: str) -> bool:
         """Barge-in: the user interrupted. Stops the turn at its next await point."""
@@ -627,12 +645,41 @@ class Jarvis:
             return True
         return False
 
+    def trigger_emergency_stop(self) -> dict:
+        """Latch a global stop, cancel active chat/continuation tasks, and block new tool calls."""
+        self.emergency_stop_event.set()
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        stopped = 0
+        for task in list(self._chat_tasks.values()) + list(self._background):
+            if task is not current and not task.done():
+                task.cancel()
+                stopped += 1
+        self.bus.set_state("idle")
+        self.bus.active_task = None
+        self.bus.emit("emergency_stop", active_tasks_cancelled=stopped)
+        return {"stopped": True, "active_tasks_cancelled": stopped}
+
+    def reset_emergency_stop(self) -> dict:
+        """Explicit owner reset; never cleared automatically after an interruption."""
+        if self.executor.active_runs:
+            raise SecurityError(f"Cannot reset emergency stop while {self.executor.active_runs} tool action(s) are still exiting. Wait and retry.")
+        self.emergency_stop_event.clear()
+        self.bus.emit("emergency_stop_reset")
+        return {"stopped": False}
+
     async def on_approval_decided(self, approval: dict, result: ToolResult) -> None:
         if approval.get("conversation_id") and self.db.one("SELECT id FROM conversations WHERE id=?", (approval["conversation_id"],)):
             verb = {"executed": "was approved and executed", "failed": "was approved but failed", "denied": "was denied by the user and not executed"}.get(approval["status"], approval["status"])
             msg = self._add_message(approval["conversation_id"], "event", f"Action `{approval['tool']}` {verb}. {approval['preview'].splitlines()[0]} Result: {result.to_model(600)}",
                                     {"approval": approval["id"], "status": approval["status"]})
             self.bus.emit("chat.event", conversation_id=approval["conversation_id"], message=msg)
+        # An approval can arrive after the owner has latched emergency stop.
+        # Record the decision above, but do not resume workflows or start a model continuation.
+        if self.emergency_stop_event.is_set():
+            return
         await self.automation.on_approval(approval, result)
         conv = approval.get("conversation_id")
         if conv and self.db.get_setting("auto_continue", True):

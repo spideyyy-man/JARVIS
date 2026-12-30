@@ -86,8 +86,8 @@ class Settings:
     listen_on_start: bool = False  # set by the desktop app: run the offline listener (tests and the bare server do not)
     watch_agents: bool = False  # set by the desktop app: scan for AI agents working on projects (workspace.py); tests do not
     stt_local_model: str = "small"  # offline listener (listen.py): the bigger multilingual model (English second opinions)
-    stt_tamil_model: str = "shruti-tamil"  # lightweight Tamil-English code-switch STT; Tamil Whisper remains the fallback
-    local_tts: str = "piper"  # voice for spoken replies: piper (natural, fast) | kokoro (most natural, slow here) | windows
+    stt_tamil_model: str = "shruti-tamil"  # hybrid: IndicConformer int8 for pure Tamil, Shruti for Tamil-English
+    local_tts: str = "piper"  # piper | indic-en (small Indian English) | kokoro | windows
     piper_voice: str = "en_US-lessac-medium"
     kokoro_voice: str = "af_heart"
     stt_english_model: str = "base.en"  # offline listener: writes English (with JARVIS's vocabulary); "" = use stt_fast_model

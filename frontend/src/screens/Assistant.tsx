@@ -7,6 +7,7 @@ import { AssistantCore } from "../components/AssistantCore";
 import { Markdown } from "../components/Markdown";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { Switch } from "../components/Panel";
+import { ActivityHud } from "../components/ActivityHud";
 
 const CAPTION: Record<AssistantState, string> = {
   idle: "Standing by", listening: "Listening…", thinking: "Thinking…", speaking: "Speaking…", executing: "Working…", error: "Something went wrong",
@@ -82,6 +83,8 @@ export function Assistant({ listen = false }: { listen?: boolean }) {
         </div>
         <TimerChips />
       </section>
+
+      <ActivityHud />
 
       {!v.sttSupported && (
         <div className="banner" role="alert" data-testid="stt-unsupported"><AlertTriangle size={16} /><div>Speech recognition is not available in this browser. Type below instead.</div></div>

@@ -253,3 +253,14 @@ def test_tool_vector_cache_keeps_separate_agent_tool_sets(jarvis):
     rank_tools("send an email", second, embedder)
     rank_tools("search files", first, embedder)
     assert embedder.calls == [len(first) + 1, len(second) + 1, 1]
+
+
+def test_duplicate_action_in_same_batch_runs_only_once(home, tmp_path):
+    duplicate = ("system_control", {"action": "volume_up", "value": 1})
+    llm = ScriptedLLM([("", [duplicate, duplicate]), ("The volume action is waiting for approval.", [])])
+    j = make(home, tmp_path, providers=[llm])
+
+    result = run(j.agents.run("computer", "turn the volume up", conversation_id=None))
+    assert len(result.pending_approvals) == 1
+    assert j.db.one("SELECT COUNT(*) AS n FROM approvals WHERE tool='system_control' AND status='pending'")["n"] == 1
+    assert any("duplicated in the same batch" in error for error in result.errors)

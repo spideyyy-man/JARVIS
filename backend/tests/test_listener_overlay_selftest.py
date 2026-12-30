@@ -267,3 +267,90 @@ def test_two_decisions_together_continue_the_task_only_once(home, tmp_path):
     replies = [m["content"] for m in j.db.query("SELECT content FROM messages WHERE role='assistant' ORDER BY created")]
     assert replies[-1] == "Both files are written." and a.read_text() == "a" and not b.exists()
     j.db.close()
+
+
+# -- desktop process ownership ---------------------------------------------------------------------------------------------
+def test_desktop_instance_mutex_claim_retains_owner_handle(monkeypatch):
+    from jarvis import desktop_app
+
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", None)
+    closed = []
+    assert desktop_app._claim_instance_mutex(lambda: 1234, lambda: 0, closed.append) is True
+    assert desktop_app._INSTANCE_MUTEX_HANDLE == 1234
+    assert closed == []
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", None)
+
+
+def test_desktop_instance_mutex_rejects_second_launcher_and_closes_duplicate_handle(monkeypatch):
+    from jarvis import desktop_app
+
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", 9876)
+    closed = []
+    assert desktop_app._claim_instance_mutex(lambda: 2222, lambda: desktop_app._ERROR_ALREADY_EXISTS, closed.append) is False
+    assert closed == [2222]
+    assert desktop_app._INSTANCE_MUTEX_HANDLE == 9876  # never replace the first launcher's ownership
+
+
+def test_desktop_instance_mutex_fails_closed_when_creation_fails(monkeypatch):
+    from jarvis import desktop_app
+
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", None)
+    with pytest.raises(OSError, match="Could not create"):
+        desktop_app._claim_instance_mutex(lambda: None, lambda: 5, lambda _handle: None)
+    assert desktop_app._INSTANCE_MUTEX_HANDLE is None
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows named mutex")
+def test_windows_named_mutex_blocks_a_second_launcher_without_touching_live_jarvis(monkeypatch):
+    import ctypes
+    import uuid
+
+    from jarvis import desktop_app
+
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_NAME", "Local\\JARVIS.Test." + uuid.uuid4().hex)
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", None)
+    assert desktop_app.acquire_instance_guard() is True
+    owned = desktop_app._INSTANCE_MUTEX_HANDLE
+    assert owned
+    assert desktop_app.acquire_instance_guard() is False
+    assert desktop_app._INSTANCE_MUTEX_HANDLE == owned
+    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(owned)
+    monkeypatch.setattr(desktop_app, "_INSTANCE_MUTEX_HANDLE", None)
+
+
+def test_overlay_parent_guard_checks_creation_time_not_pid_alone():
+    import os
+    import psutil
+
+    from jarvis.overlay import _alive
+
+    current_start = psutil.Process(os.getpid()).create_time()
+    assert _alive(os.getpid(), current_start)
+    assert not _alive(os.getpid(), current_start - 60)
+    assert _alive(os.getpid())  # legacy --parent callers remain compatible
+
+
+def test_approval_action_is_claimed_once_under_concurrent_decisions(jarvis):
+    from jarvis.security import Level, SecurityError
+    from jarvis.tools.registry import Tool, ToolContext
+
+    calls = []
+    tool = Tool("single_claim_probe", "test action", {}, lambda _ctx: calls.append("ran") or {"ok": True},
+                level=Level.CONFIRM, preview=lambda _args: "Run once")
+    jarvis.tools.register(tool)
+    ctx = ToolContext(jarvis, agent="computer", conversation_id="c_single_claim")
+    pending = run(jarvis.executor.call(tool.name, {}, ctx))
+    assert pending.pending
+
+    async def decide_twice():
+        return await asyncio.gather(
+            jarvis.executor.decide(pending.approval_id, True),
+            jarvis.executor.decide(pending.approval_id, True),
+            return_exceptions=True,
+        )
+
+    results = run(decide_twice())
+    assert sum(not isinstance(result, Exception) for result in results) == 1
+    assert sum(isinstance(result, SecurityError) for result in results) == 1
+    assert calls == ["ran"]
+    assert jarvis.db.one("SELECT status FROM approvals WHERE id=?", (pending.approval_id,))["status"] == "executed"

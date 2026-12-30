@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
@@ -109,7 +110,25 @@ class ToolExecutor:
     def __init__(self, app: "Jarvis"):
         self.app = app
         self._untrusted: dict[str, list[tuple[float, str]]] = {}  # conversation -> recent untrusted reads
+        self._active_lock = threading.Lock()
+        self._active_runs = 0
+        # Serialize duplicate-check + insert so parallel model/tool calls cannot race
+        # and create multiple approval cards for the same action.
+        self._approval_lock = threading.Lock()
         app.db.execute("CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, conversation_id TEXT, tool TEXT, expires REAL, created REAL)")
+
+    @property
+    def active_runs(self) -> int:
+        with self._active_lock:
+            return self._active_runs
+
+    def _active_enter(self) -> None:
+        with self._active_lock:
+            self._active_runs += 1
+
+    def _active_exit(self) -> None:
+        with self._active_lock:
+            self._active_runs = max(0, self._active_runs - 1)
 
     # -- task-scoped grants ("approve this tool for the rest of this task") --------------
     def grants(self) -> list[dict]:
@@ -146,6 +165,8 @@ class ToolExecutor:
 
     # -- main entry point ---------------------------------------------------------
     async def call(self, name: str, args: dict, ctx: ToolContext) -> ToolResult:
+        if self.app.emergency_stop_event.is_set():
+            return ToolResult(False, error="JARVIS emergency stop is active. Reset it explicitly before starting another action.")
         tool = self.app.tools.get(name)
         if tool is None:
             return ToolResult(False, error=f"Unknown tool '{name}'")
@@ -202,15 +223,29 @@ class ToolExecutor:
             return ToolResult(False, error=f"Blocked by security policy: {e}" if isinstance(e, SecurityError) else str(e))
         if reason:
             preview = f"{reason}\n{preview}"
-        approval = {"id": new_id("ap_"), "tool": name, "args": args, "preview": preview, "agent": ctx.agent,
-                    "task_id": ctx.task_id, "conversation_id": ctx.conversation_id,
-                    # shown to the user: this request came after reading third-party content, which may contain planted instructions
-                    "origin": {**ctx.origin, **({"untrusted": u} if (u := self.recent_untrusted(ctx.conversation_id)) else {}),
-                               # a READ tool held back for a reason is approved one call at a time, never for the whole task
-                               "grantable": tool.grantable and bool(ctx.conversation_id) and not reason,
-                               **({"held_back": reason} if reason else {})},
-                    "status": "pending", "result": "", "created": time.time(), "decided": None}
-        self.app.db.insert("approvals", approval)
+        # The duplicate lookup and insert are one critical section. Without this,
+        # parallel tool calls can both observe an empty queue and create two cards.
+        with self._approval_lock:
+            if ctx.conversation_id:
+                cutoff = time.time() - 30
+                pending = self.app.db.query(
+                    "SELECT id, args, preview, created FROM approvals WHERE status='pending' AND conversation_id=? AND tool=? AND created>=? ORDER BY created DESC LIMIT 10",
+                    (ctx.conversation_id, name, cutoff),
+                )
+                duplicate = next((item for item in pending if item["args"] == args and item["preview"] == preview), None)
+                if duplicate:
+                    self.app.audit.record(actor=actor, tool=name, level=tool.level.value, decision="duplicate-pending-suppressed",
+                                          args=args, outcome="pending", detail=f"Reused approval {duplicate['id']}")
+                    return ToolResult(True, approval_id=duplicate["id"], preview=duplicate["preview"])
+            approval = {"id": new_id("ap_"), "tool": name, "args": args, "preview": preview, "agent": ctx.agent,
+                        "task_id": ctx.task_id, "conversation_id": ctx.conversation_id,
+                        # shown to the user: this request came after reading third-party content, which may contain planted instructions
+                        "origin": {**ctx.origin, **({"untrusted": u} if (u := self.recent_untrusted(ctx.conversation_id)) else {}),
+                                   # a READ tool held back for a reason is approved one call at a time, never for the whole task
+                                   "grantable": tool.grantable and bool(ctx.conversation_id) and not reason,
+                                   **({"held_back": reason} if reason else {})},
+                        "status": "pending", "result": "", "created": time.time(), "decided": None}
+            self.app.db.insert("approvals", approval)
         self.app.audit.record(actor=actor, tool=name, level="confirm" if reason else tool.level.value,
                               decision="held-for-review" if reason else "queued-for-approval", args=args, outcome="pending", detail=preview)
         self.app.bus.emit("approval.requested", approval=approval)
@@ -251,11 +286,25 @@ class ToolExecutor:
         return ap
 
     async def _run(self, tool: Tool, args: dict, ctx: ToolContext, actor: str, *, decision: str) -> ToolResult:
+        if self.app.emergency_stop_event.is_set():
+            return ToolResult(False, error="JARVIS emergency stop is active. This action was not executed.")
         try:
             if inspect.iscoroutinefunction(tool.handler):
-                data = await asyncio.wait_for(tool.handler(ctx, **args), tool.timeout)
+                self._active_enter()
+                try:
+                    data = await asyncio.wait_for(tool.handler(ctx, **args), tool.timeout)
+                finally:
+                    self._active_exit()
             else:
-                data = await asyncio.wait_for(asyncio.to_thread(tool.handler, ctx, **args), tool.timeout)
+                self._active_enter()
+                def invoke():
+                    try:
+                        return tool.handler(ctx, **args)
+                    finally:
+                        # A cancelled await does not stop its worker thread; keep the stop latch
+                        # non-resettable until the underlying handler really exits.
+                        self._active_exit()
+                data = await asyncio.wait_for(asyncio.to_thread(invoke), tool.timeout)
             result = ToolResult(True, data=redact_obj(data))
             outcome, detail = "ok", ""
             if tool.untrusted_output and ctx.conversation_id:

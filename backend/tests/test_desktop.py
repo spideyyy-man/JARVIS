@@ -28,7 +28,7 @@ def test_capabilities_are_off_by_default_and_block_before_queueing(jarvis, ctx):
     assert jarvis.capabilities() == {"screen_access": False, "desktop_control": False, "browser_control": False}
     res = run(jarvis.executor.call("screen_read", {}, ctx))
     assert not res.ok and "switched off" in res.error
-    for name, args in [("click_text", {"text": "OK"}), ("type_text", {"text": "x"}), ("press_keys", {"keys": "enter"}), ("mouse_click", {"x": 1, "y": 1}),
+    for name, args in [("click_text", {"text": "OK"}), ("type_text", {"text": "x"}), ("press_keys", {"keys": "enter"}), ("mouse_click", {"x": 1, "y": 1, "observation_id": "unused"}),
                        ("browser_click", {"target": "Buy"}), ("browser_fill", {"text": "x", "field": "q"})]:
         res = run(jarvis.executor.call(name, args, ctx))
         assert not res.ok and not res.pending and "switched off" in res.error, name
@@ -64,6 +64,73 @@ def test_find_on_screen_prefers_exact_match_and_aims_at_the_label():
         desktop.find_on_screen(lines, "Delete")
     with pytest.raises(RuntimeError):
         desktop.find_on_screen(lines, "save", occurrence=3)
+
+
+def test_coordinate_click_requires_matching_fresh_single_use_observation(jarvis, monkeypatch):
+    from PIL import Image
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    screen = Image.new("RGB", (100, 80), "black")
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: screen.copy())
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: 100)
+    clicks = []
+    monkeypatch.setattr(desktop, "_click", lambda *args, **kwargs: clicks.append(args))
+
+    observed = desktop.screen_read(ctx)
+    token = observed["observation_id"]
+    assert token and observed["screen"] == {"width": 100, "height": 80}
+    result = desktop.mouse_click(ctx, 25, 30, token)
+    assert result["clicked_at"] == [25, 30] and clicks == [(25, 30, "left", False)]
+    with pytest.raises(SecurityError, match="missing or already used"):
+        desktop.mouse_click(ctx, 25, 30, token)
+    assert jarvis.tools.get("mouse_click").required == ["x", "y", "observation_id"]
+
+
+def test_coordinate_click_yields_to_physical_user_input(jarvis, monkeypatch):
+    from PIL import Image
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    screen = Image.new("RGB", (100, 80), "black")
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: screen.copy())
+    ticks = [100]
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: ticks[0])
+    clicks = []
+    monkeypatch.setattr(desktop, "_click", lambda *args: clicks.append(args))
+
+    observed = desktop.screen_read(ctx)
+    ticks[0] = 101  # a physical mouse/keyboard event happened after the screenshot
+    with pytest.raises(SecurityError, match="Physical mouse or keyboard activity"):
+        desktop.mouse_click(ctx, 25, 30, observed["observation_id"])
+    assert clicks == []
+
+
+def test_coordinate_click_rejects_changed_screen_and_expired_observation(jarvis, monkeypatch):
+    from PIL import Image, ImageDraw
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    original = Image.new("RGB", (100, 80), "black")
+    changed = original.copy()
+    ImageDraw.Draw(changed).rectangle((20, 20, 40, 40), fill="white")
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: original.copy())
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: 100)
+    clicks = []
+    monkeypatch.setattr(desktop, "_click", lambda *args: clicks.append(args))
+
+    stale = desktop.screen_read(ctx)["observation_id"]
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: changed.copy())
+    with pytest.raises(SecurityError, match="screen changed"):
+        desktop.mouse_click(ctx, 25, 30, stale)
+    assert clicks == []
+
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: original.copy())
+    expired = desktop.screen_read(ctx)["observation_id"]
+    desktop._observations[expired]["created"] = time.monotonic() - desktop._OBSERVATION_TTL - 1
+    with pytest.raises(SecurityError, match="expired"):
+        desktop.mouse_click(ctx, 25, 30, expired)
+    assert clicks == []
 
 
 def test_windows_system_control_and_clipboard_plans(monkeypatch):
@@ -351,3 +418,137 @@ def test_with_a_console_nothing_is_redirected(tmp_path):
     from jarvis import desktop_app
 
     assert desktop_app.console_to_log(tmp_path / "desktop.log") is False and not (tmp_path / "desktop.log").exists()
+
+
+def test_emergency_stop_releases_partially_pressed_key_combo(jarvis, monkeypatch):
+    from pynput import keyboard
+
+    enable(jarvis, "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    pressed, released = [], []
+
+    class FakeKeyboard:
+        def press(self, key):
+            pressed.append(key)
+            jarvis.emergency_stop_event.set()
+
+        def release(self, key):
+            released.append(key)
+
+    monkeypatch.setattr(keyboard, "Controller", FakeKeyboard)
+    monkeypatch.setattr(desktop, "parse_keys", lambda _combo: ["ctrl", "x"])
+    with pytest.raises(SecurityError, match="emergency stop is active"):
+        desktop.press_keys(ctx, "ctrl+x")
+    assert pressed == ["ctrl"] and released == ["ctrl"]
+
+
+def test_accessibility_target_is_single_use_and_requires_fresh_physical_input(jarvis, monkeypatch):
+    import json
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: 500)
+    monkeypatch.setattr(desktop, "_uia_snapshot", lambda: {
+        "hwnd": 1234, "window": "Test Window",
+        "elements": [{
+            "runtime_id": "42,9,7", "name": "Save", "automation_id": "saveButton",
+            "control_type": "ControlType.Button", "enabled": True, "bounds": [10, 20, 40, 18],
+        }],
+    })
+    observed = desktop.accessibility_read(ctx, "save")
+    assert observed["window"] == "Test Window" and len(observed["targets"]) == 1
+    target = observed["targets"][0]
+    assert target["name"] == "Save" and target["control_type"] == "Button"
+    assert "Save" in desktop.accessibility_invoke_preview({"target_id": target["target_id"]})
+
+    monkeypatch.setattr(desktop, "_powershell", lambda *args, **kwargs: json.dumps({
+        "invoked": True, "name": "Save", "control_type": "ControlType.Button",
+    }))
+    result = desktop.accessibility_invoke(ctx, target["target_id"])
+    assert result["invoked"] == "Save"
+    with pytest.raises(SecurityError, match="Unknown or already-used"):
+        desktop.accessibility_invoke(ctx, target["target_id"])
+
+
+def test_accessibility_invoke_starts_takeover_guard_after_user_approval(jarvis, monkeypatch):
+    import json
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    ticks = [500]
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: ticks[0])
+    monkeypatch.setattr(desktop, "_uia_snapshot", lambda: {
+        "hwnd": 1234, "window": "Test Window",
+        "elements": [{
+            "runtime_id": "42,9,7", "name": "Save", "automation_id": "saveButton",
+            "control_type": "ControlType.Button", "enabled": True, "bounds": [10, 20, 40, 18],
+        }],
+    })
+    observed = desktop.accessibility_read(ctx, "save")
+    ticks[0] = 501  # the user clicked the approval control
+    received = []
+
+    def fake_invoke(_script, input_text=None, **_kwargs):
+        received.append(json.loads(input_text)["input_tick"])
+        return json.dumps({"invoked": True, "name": "Save", "control_type": "ControlType.Button"})
+
+    monkeypatch.setattr(desktop, "_powershell", fake_invoke)
+    result = desktop.accessibility_invoke(ctx, observed["targets"][0]["target_id"])
+    assert result["invoked"] == "Save" and received == [501]
+
+
+def test_accessibility_tools_are_read_only_then_explicitly_approved(jarvis):
+    from jarvis.security import Level
+
+    assert jarvis.tools.get("accessibility_read").level is Level.READ
+    assert jarvis.tools.get("accessibility_read").untrusted_output is True
+    assert jarvis.tools.get("accessibility_invoke").level is Level.CONFIRM
+    assert jarvis.tools.get("accessibility_invoke").trust_eligible is False
+
+def test_click_text_rejects_screen_change_during_ocr(jarvis, monkeypatch):
+    from PIL import Image
+
+    enable(jarvis, "screen_access", "desktop_control")
+    ctx = ToolContext(jarvis, agent="computer")
+    original = Image.new("RGB", (100, 80), "black")
+    changed = Image.new("RGB", (100, 80), "white")
+    captures = iter([original, changed])
+    monkeypatch.setattr(jarvis, "capture_screen", lambda: next(captures).copy())
+    monkeypatch.setattr(desktop, "_last_input_tick", lambda: 700)
+    monkeypatch.setattr(desktop, "ocr_lines", lambda _image: [
+        {"text": "Save", "x": 10, "y": 10, "w": 20, "h": 10, "confidence": 0.99}
+    ])
+    clicks = []
+    monkeypatch.setattr(desktop, "_click", lambda *args, **kwargs: clicks.append((args, kwargs)))
+
+    with pytest.raises(SecurityError, match="screen changed while locating"):
+        desktop.click_text(ctx, "Save")
+    assert clicks == []
+
+
+def test_click_aborts_if_emergency_stop_arrives_after_pointer_move(jarvis, monkeypatch):
+    enable(jarvis, "desktop_control")
+    jarvis.emergency_stop_event.clear()
+    clicked = []
+
+    class FakeMouse:
+        @property
+        def position(self):
+            return (0, 0)
+
+        @position.setter
+        def position(self, _value):
+            jarvis.emergency_stop_event.set()
+
+        def click(self, *args):
+            clicked.append(args)
+
+    class FakeButton:
+        left, right, middle = "left", "right", "middle"
+
+    monkeypatch.setattr(desktop, "_mouse", lambda: (FakeMouse(), FakeButton))
+    monkeypatch.setattr(desktop.time, "sleep", lambda _seconds: None)
+
+    with pytest.raises(SecurityError, match="emergency stop is active"):
+        desktop._click(20, 30, stop_event=jarvis.emergency_stop_event)
+    assert clicked == []

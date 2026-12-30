@@ -4,7 +4,7 @@ import numpy as np
 from types import SimpleNamespace
 
 from jarvis.config import Settings
-from jarvis.listen import LocalListener, resolve_tamil_model
+from jarvis.listen import LocalListener, has_latin_words, resolve_indicconformer_tamil, resolve_tamil_model
 
 
 class Detector:
@@ -150,3 +150,58 @@ def test_failed_ambiguous_language_recheck_falls_back_to_tamil_whisper_once(tmp_
     assert text == "fallback தமிழ்" and lang == "ta"
     assert info["model"] == "tamil-small" and info["language_recheck"] == "shruti-tamil"
     assert model.calls == 1
+
+
+def test_indicconformer_model_resolves_only_when_both_files_are_installed(tmp_path):
+    assert resolve_indicconformer_tamil(tmp_path) is None
+    root = tmp_path / "indicconformer-ta"
+    (root / "ta").mkdir(parents=True)
+    (root / "ta" / "model.int8.onnx").write_bytes(b"onnx")
+    assert resolve_indicconformer_tamil(tmp_path) is None
+    (root / "tokens.txt").write_text("token", encoding="utf-8")
+    assert resolve_indicconformer_tamil(tmp_path) == (str(root / "ta" / "model.int8.onnx"), str(root / "tokens.txt"))
+
+
+def test_tamil_router_detects_english_words_without_mistaking_tamil_for_mixed():
+    assert not has_latin_words("நேரம் என்ன இப்போது")
+    assert has_latin_words("இப்போது open Chrome பண்ணு")
+
+
+def test_pure_tamil_uses_indicconformer_and_keeps_shruti_as_router(tmp_path):
+    listener = make_listener(tmp_path)
+    listener.indicconformer_paths = ("model.int8.onnx", "tokens.txt")
+    shruti = FakeShruti({"text": "நேரம் என்ன இப்போது", "language": "ta"})
+    listener._shruti_model = lambda: shruti
+    calls = []
+    listener._indicconformer_transcribe = lambda audio: calls.append(len(audio)) or "நேரம் என்ன இப்போது"
+    text, lang, info = listener.transcribe(np.zeros(16000, dtype=np.float32), language="ta")
+    assert text == "நேரம் என்ன இப்போது" and lang == "ta"
+    assert info["model"] == "indicconformer-ta-int8"
+    assert info["confidence_available"] is False
+    assert info["tamil_script_router"] == "indicconformer-ta-int8"
+    assert shruti.calls == 1 and calls == [16000]
+
+
+def test_tamil_english_code_switch_keeps_shruti_and_skips_indicconformer(tmp_path):
+    listener = make_listener(tmp_path)
+    listener.indicconformer_paths = ("model.int8.onnx", "tokens.txt")
+    shruti = FakeShruti({"text": "இப்போது open Chrome பண்ணு", "language": "ta"})
+    listener._shruti_model = lambda: shruti
+    listener._indicconformer_transcribe = lambda audio: (_ for _ in ()).throw(AssertionError("mixed speech must stay on Shruti"))
+    text, lang, info = listener.transcribe(np.zeros(16000, dtype=np.float32), language="ta")
+    assert text == "இப்போது open Chrome பண்ணு" and lang == "ta"
+    assert info["model"] == "shruti-tamil"
+    assert "tamil_script_router" not in info
+    assert shruti.calls == 1
+
+
+def test_indicconformer_failure_preserves_shruti_transcript(tmp_path):
+    listener = make_listener(tmp_path)
+    listener.indicconformer_paths = ("model.int8.onnx", "tokens.txt")
+    shruti = FakeShruti({"text": "நேரம் என்ன இப்போது", "language": "ta"})
+    listener._shruti_model = lambda: shruti
+    listener._indicconformer_transcribe = lambda audio: (_ for _ in ()).throw(RuntimeError("onnx runtime failed"))
+    text, lang, info = listener.transcribe(np.zeros(16000, dtype=np.float32), language="ta")
+    assert text == "நேரம் என்ன இப்போது" and lang == "ta"
+    assert info["model"] == "shruti-tamil"
+    assert info["tamil_script_router"] == "indicconformer-ta-int8"

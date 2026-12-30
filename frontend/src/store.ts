@@ -12,9 +12,18 @@ export interface Toast { id: number; kind: "approval" | "info" | "warning" | "er
 export type RevKey = "chat" | "approval" | "agent" | "workflow" | "notification" | "tool" | "plan";
 
 export interface Timer { id: string; kind: "timer" | "alarm"; label: string; due: number; seconds?: number | null }
+export interface ActivityPlanStep { n: number; title: string; status: string; note?: string }
+export interface ActivityHudState {
+  request: string;
+  plan: ActivityPlanStep[];
+  lastAction: string;
+  lastOk: boolean | null;
+  updatedAt: number;
+}
 export interface State {
   auth: "unknown" | "ok" | "locked";
   timers: Timer[];
+  activityHud: ActivityHudState;
   connected: boolean;
   status: Status | null;
   settings: Settings | null;
@@ -34,6 +43,7 @@ export interface State {
 let state: State = {
   auth: "unknown", connected: false, status: null, settings: null, assistantState: "idle", stateDetail: "", metrics: null, history: [],
   approvals: {}, notifications: [], runningAgents: {}, agentFeed: [], live: {}, toasts: [], timers: [],
+  activityHud: { request: "", plan: [], lastAction: "", lastOk: null, updatedAt: 0 },
   rev: { chat: 0, approval: 0, agent: 0, workflow: 0, notification: 0, tool: 0, plan: 0 },
 };
 const listeners = new Set<() => void>();
@@ -144,6 +154,7 @@ export function initStore() {
   });
   bus.on("chat.start", (e) => {
     const msg = e.message as Message;
+    setState({ activityHud: { request: String(msg?.content ?? ""), plan: [], lastAction: "", lastOk: null, updatedAt: Number(e.ts) * 1000 || Date.now() } });
     patchLive(String(e.conversation_id), (l) => ({ messages: [...l.messages, msg], streamText: "", streaming: true }), { rev: bump("chat") });
   });
   bus.on("chat.delta", (e) => patchLive(String(e.conversation_id), (l) => ({ ...l, streaming: true, streamText: l.streamText + String(e.text ?? "") })));
@@ -163,16 +174,24 @@ export function initStore() {
     setState({ runningAgents: running, rev: bump("agent") });
   });
   bus.on("agent.message", (e) => setState({ agentFeed: [e.message as AgentMessage, ...state.agentFeed].slice(0, 80) }));
-  bus.on("tool.executed", () => setState({ rev: bump("tool") }));
-  bus.on("plan.created", () => setState({ rev: bump("plan") }));
+  bus.on("tool.executed", (e) => {
+    setState({
+      activityHud: { ...state.activityHud, lastAction: String(e.tool ?? "Tool"), lastOk: Boolean(e.ok), updatedAt: Number(e.ts) * 1000 || Date.now() },
+      rev: bump("tool"),
+    });
+  });
+  bus.on("plan.created", (e) => {
+    const plan = Array.isArray(e.plan) ? e.plan as ActivityPlanStep[] : state.activityHud.plan;
+    setState({ activityHud: { ...state.activityHud, plan, updatedAt: Number(e.ts) * 1000 || Date.now() }, rev: bump("plan") });
+  });
   bus.on("approval.requested", (e) => {
     const ap = e.approval as Approval;
-    setState({ approvals: { ...state.approvals, [ap.id]: ap }, rev: bump("approval") });
+    setState({ approvals: { ...state.approvals, [ap.id]: ap }, activityHud: { ...state.activityHud, updatedAt: Number(e.ts) * 1000 || Date.now() }, rev: bump("approval") });
     pushToast("approval", `Approval needed: ${ap.tool}`, ap.preview.split("\n")[0]);
   });
   bus.on("approval.decided", (e) => {
     const ap = e.approval as Approval;
-    setState({ approvals: { ...state.approvals, [ap.id]: ap }, rev: bump("approval") });
+    setState({ approvals: { ...state.approvals, [ap.id]: ap }, activityHud: { ...state.activityHud, lastAction: String(ap.tool), lastOk: ap.status === "executed", updatedAt: Number(e.ts) * 1000 || Date.now() }, rev: bump("approval") });
   });
   bus.on("workflow.run", () => setState({ rev: bump("workflow") }));
   bus.on("workflow.changed", () => setState({ rev: bump("workflow") }));

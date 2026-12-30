@@ -4,7 +4,7 @@ import {
   ShieldAlert, ShieldCheck, Sparkles, Workflow, X, WifiOff, CloudOff, Cpu,
 } from "lucide-react";
 import { api } from "./api";
-import { dismissToast, setState, usePendingApprovals, useAssistantState, useStore } from "./store";
+import { dismissToast, pushToast, setState, usePendingApprovals, useAssistantState, useStore } from "./store";
 import { ago, go, pad, useAllPages, useNow, useRoute } from "./util";
 import { Orb } from "./components/Orb";
 import { ApprovalCard } from "./components/ApprovalCard";
@@ -68,6 +68,32 @@ function Clock() {
   );
 }
 
+function EmergencyStopControl() {
+  const status = useStore((s) => s.status);
+  const [busy, setBusy] = useState(false);
+  const stopped = Boolean(status?.emergency_stop);
+  const act = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (stopped) await api.resetEmergencyStop();
+      else await api.emergencyStop();
+      const fresh = await api.status();
+      setState({ status: fresh, assistantState: fresh.state });
+      pushToast(stopped ? "info" : "warning", stopped ? "Emergency stop reset" : "JARVIS stopped", stopped ? "Actions are enabled again." : "Active tasks were interrupted and new actions are blocked.");
+    } catch (error) {
+      pushToast("error", "Emergency stop control failed", error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className={`btn sm topbar-approvals ${stopped ? "has-pending" : ""}`} onClick={act} disabled={busy} aria-pressed={stopped} data-testid="emergency-stop-button">
+      <ShieldAlert size={14} /> <span>{busy ? "Working…" : stopped ? "Reset stop" : "STOP"}</span>
+    </button>
+  );
+}
+
 function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; onBell: () => void; bellOpen: boolean }) {
   const state = useAssistantState();
   const detail = useStore((s) => s.stateDetail);
@@ -99,6 +125,7 @@ function TopBar({ onApprovals, onBell, bellOpen }: { onApprovals: () => void; on
       ) : primary ? (
         <span className="badge cyan" data-testid="provider-badge" title={`Model: ${primary.model}`}><Cpu size={12} /> {primary.name}</span>
       ) : null}
+      <EmergencyStopControl />
       <button type="button" className={`btn topbar-approvals ${pending.length ? "has-pending" : ""}`} onClick={onApprovals} data-testid="approvals-button" aria-label={`${pending.length} pending approvals. Open approval tray`}>
         {pending.length ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
         <span>Approvals</span>
@@ -279,6 +306,7 @@ function SimpleTop({ screen, onApprovals }: { screen: string; onApprovals: () =>
       <span className="grow" />
       {!connected && <span className="badge red" data-testid="ws-offline"><WifiOff size={12} /> offline</span>}
       {llm?.degraded && <span className="badge amber" data-testid="offline-badge" title="No language model: only built-in commands work."><CloudOff size={12} /> basic</span>}
+      <EmergencyStopControl />
       {pending.length > 0 && (
         <button type="button" className="btn sm topbar-approvals has-pending" onClick={onApprovals} data-testid="approvals-button" aria-label={`${pending.length} pending approvals`}>
           <ShieldAlert size={14} /> <span className="count num" data-testid="approvals-count">{pending.length}</span>

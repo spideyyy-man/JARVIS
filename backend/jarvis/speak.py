@@ -139,6 +139,48 @@ class KokoroEngine:
         return _wav_bytes(samples, sr)
 
 
+class IndicTinyEnglishEngine:
+    """Small Indian-English ONNX voice (22.5M parameters, CC-BY-4.0); lazy-loaded and selectable without replacing Piper."""
+    name = "indic-en"
+    langs = ("en",)
+    RATE = 24000
+
+    def __init__(self, folder: Path, voice: str = "female"):
+        self.folder, self.voice = Path(folder), voice
+        self._tts = None
+        self._load_lock = threading.Lock()
+        self._synth_lock = threading.Lock()
+
+    def available(self) -> bool:
+        import importlib.util
+        return ((self.folder / "config.json").is_file()
+                and all((self.folder / "onnx" / f"{name}.onnx").is_file()
+                        for name in ("text_encoder", "flow_decoder", "vocoder"))
+                and (self.folder / "onnx" / "onnx_manifest.json").is_file()
+                and importlib.util.find_spec("onnxruntime") is not None)
+
+    def display(self) -> str:
+        return f"Indic Tiny Indian English ({self.voice})"
+
+    def _load(self):
+        if self._tts is None:
+            with self._load_lock:
+                if self._tts is None:
+                    import sys
+                    folder = str(self.folder.resolve())
+                    if folder not in sys.path:
+                        sys.path.insert(0, folder)
+                    from indic_tiny_tts import TinyTTSOnnx
+                    self._tts = TinyTTSOnnx.from_pretrained(folder, threads=2)
+        return self._tts
+
+    def wav(self, text: str, lang: str, rate: float) -> bytes:
+        with self._synth_lock:
+            samples = self._load().synthesize(text, voice=self.voice,
+                                               speed=max(0.5, min(2.0, rate or 1.0)))
+        return _wav_bytes(samples, self.RATE)
+
+
 # -- Tamil -------------------------------------------------------------------------------------------------------------
 _TA_UNITS = ["பூஜ்ஜியம்", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து", "ஆறு", "ஏழு", "எட்டு", "ஒன்பது"]
 _TA_TEENS = ["பத்து", "பதினொன்று", "பன்னிரண்டு", "பதிமூன்று", "பதினான்கு", "பதினைந்து", "பதினாறு", "பதினேழு", "பதினெட்டு", "பத்தொன்பது"]
@@ -185,6 +227,82 @@ def tamil_speakable(text: str) -> str:
     t = re.sub(r"(\d)\s*%", r"\1 சதவீதம்", t)
     t = re.sub(r"(\d+)\.(\d+)", lambda m: f"{m.group(1)} புள்ளி " + " ".join(_TA_UNITS[int(d)] for d in m.group(2)), t)
     return re.sub(r"\d+", lambda m: tamil_number(int(m.group(0))) if len(m.group(0)) <= 9 else " ".join(_TA_UNITS[int(d)] for d in m.group(0)), t)
+
+
+class IndicTinyTamilEngine:
+    """Lightweight native Tamil ONNX TTS (22.5M parameters, CC-BY-4.0). Loaded lazily; English spans use the
+    configured English voice. A failed synthesis is handled by Speaker's existing MMS/Windows fallback."""
+    name = "indic-ta"
+    langs = ("ta",)
+    RATE = 24000
+
+    def __init__(self, folder: Path, english=None, voice: str = "female"):
+        self.folder, self.english, self.voice = Path(folder), english, voice
+        self._tts = None
+        self._load_lock = threading.Lock()
+        self._synth_lock = threading.Lock()
+
+    def available(self) -> bool:
+        import importlib.util
+        return ((self.folder / "config.json").is_file()
+                and all((self.folder / "onnx" / f"{name}.onnx").is_file()
+                        for name in ("text_encoder", "flow_decoder", "vocoder"))
+                and (self.folder / "onnx" / "onnx_manifest.json").is_file()
+                and importlib.util.find_spec("onnxruntime") is not None)
+
+    def display(self) -> str:
+        return f"Indic Tiny Tamil ({self.voice})"
+
+    def _load(self):
+        if self._tts is None:
+            with self._load_lock:
+                if self._tts is None:
+                    import sys
+                    folder = str(self.folder.resolve())
+                    if folder not in sys.path:
+                        sys.path.insert(0, folder)
+                    from indic_tiny_tts import TinyTTSOnnx
+                    self._tts = TinyTTSOnnx.from_pretrained(folder, threads=2)
+        return self._tts
+
+    def _tamil(self, text: str, rate: float):
+        import numpy as np
+        if not TAMIL.search(text):
+            return np.zeros(0, dtype=np.float32)
+        with self._synth_lock:
+            return self._load().synthesize(text, voice=self.voice, speed=max(0.5, min(2.0, rate or 1.0)))
+
+    def _latin(self, text: str, rate: float):
+        import io
+        import numpy as np
+        if not self.english:
+            with self._synth_lock:
+                return self._load().synthesize(text, voice=self.voice, speed=max(0.5, min(2.0, rate or 1.0)))
+        try:
+            with wave.open(io.BytesIO(self.english.wav(text, "en", rate))) as w:
+                sr = w.getframerate()
+                pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+        except Exception:  # noqa: BLE001 - let Speaker try the next Tamil engine
+            raise
+        if sr != self.RATE and len(pcm):
+            pcm = np.interp(np.arange(0, len(pcm), sr / self.RATE), np.arange(len(pcm)), pcm).astype(np.float32)
+        return pcm
+
+    def wav(self, text: str, lang: str, rate: float) -> bytes:
+        import numpy as np
+        if not re.search(r"[A-Za-z]", text):
+            samples = self._tamil(text, rate)
+        else:
+            pieces = []
+            pause = np.zeros(int(self.RATE * 0.08), dtype=np.float32)
+            for run in re.findall(r"[A-Za-z][A-Za-z0-9 .'&+-]*[A-Za-z0-9]|[A-Za-z]|[^A-Za-z]+", text):
+                audio = self._latin(run, rate) if re.match(r"[A-Za-z]", run) else self._tamil(run, rate)
+                if len(audio):
+                    if pieces:
+                        pieces.append(pause)
+                    pieces.append(audio)
+            samples = np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32)
+        return _wav_bytes(samples, self.RATE)
 
 
 class MmsTamilEngine:
@@ -355,11 +473,26 @@ def make_engines(choice: str, models_dir: Path, piper_voice: str = "en_US-lessac
     tts = Path(models_dir) / "tts"
     engines = {"piper": PiperEngine(tts / f"{piper_voice}.onnx"),
                "kokoro": KokoroEngine(tts / "kokoro-v1.0.int8.onnx", tts / "voices-v1.0.bin", kokoro_voice),
+               "indic-en": IndicTinyEnglishEngine(tts / "indic-tiny-tts-en"),
+               "indic-ta": IndicTinyTamilEngine(tts / "indic-tiny-tts-ta"),
                "mms-ta": MmsTamilEngine(tts / "mms-tam"),
                "windows": WindowsEngine()}
-    order = [choice, "mms-ta", "windows"] if choice in engines and choice not in ("windows", "mms-ta") else ["mms-ta", "windows"]
+    if choice == "piper":
+        order = ["piper", "indic-en", "indic-ta", "mms-ta", "windows"]
+    elif choice == "kokoro":
+        order = ["kokoro", "indic-en", "piper", "indic-ta", "mms-ta", "windows"]
+    elif choice == "indic-en":
+        order = ["indic-en", "piper", "indic-ta", "mms-ta", "windows"]
+    elif choice == "mms-ta":
+        order = ["mms-ta", "indic-ta", "indic-en", "windows"]
+    elif choice == "windows":
+        order = ["mms-ta", "indic-ta", "windows", "indic-en"]
+    else:
+        order = ["piper", "indic-en", "indic-ta", "mms-ta", "windows"]
     chosen = [engines[n] for n in order if engines[n].available()]
-    engines["mms-ta"].english = next((e for e in chosen if "en" in e.langs), None)  # says the English words in Tamil replies
+    english = next((e for e in chosen if "en" in e.langs), None)
+    engines["indic-ta"].english = english
+    engines["mms-ta"].english = english  # both Tamil engines preserve English product/app names
     return chosen
 
 

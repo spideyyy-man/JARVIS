@@ -13,7 +13,7 @@
 2. Wake: "Jarvis" by a streaming keyword spotter; "Hey Jarvis" also by openWakeWord. Barge-in stops JARVIS talking.
 3. End of speech: Silero voice-activity detector (0.5 s pause; 0.75 s after the wake word).
 4. Language check on every request (Whisper base): English or Tamil only.
-5. Text: English by Whisper base.en (vocabulary prompt, beam 5); Tamil by Whisper small trained on Tamil.
+5. Text: English by Whisper base.en (vocabulary prompt, beam 5); Tamil by Shruti Tamil (Tamil-English code-switching), with the existing Tamil Whisper model as a failure fallback.
 6. Unclear speech (low confidence) is not acted on: "Sorry, I didn't catch that", in English or Tamil.
 7. Instant path: ~110 ordered rules (`llm/offline.py`) answer common commands in 0.0-0.4 s without the model.
 8. Otherwise the local language model plans and calls tools; Tamil requests go through English (NLLB writes Tamil).
@@ -30,10 +30,10 @@
 | Speech detector | Silero VAD (ships with openWakeWord) | <2 MB | per frame |
 | Language check | Whisper base (faster-whisper, int8) | 142 MB | ~0.3-1 s |
 | English text | Whisper base.en (int8, beam 5, vocabulary) | 141 MB | ~1-2.5 s; 2.3% word errors on Indian-English test clips |
-| Tamil text | Whisper small trained on Tamil (IIT Madras, `vasista22/whisper-tamil-small`, int8) | 242 MB | 2.0% character errors on Tamil clips (plain small: 9.9%); loaded when needed |
+| Tamil text | Shruti Tamil (`udgamlabs/shruti-tamil`, Cactus Whistle, 55.9M params, 4-bit) | 29.7 MB | Native Tamil + English code-switching; 3 local clips produced longer mixed-script text in ~2.0-5.1 s; no valid local WER because saved Tamil references are corrupted. Existing Tamil Whisper (242 MB) remains the failure fallback. |
 | English second opinion | Whisper small (int8) | 464 MB | only for unsure English; released after 15 idle minutes |
-| English voice | Piper `en_US-lessac-medium` (ONNX) | 61 MB | ~10x real time, first audio ~0.5 s |
-| Tamil voice | Meta MMS Tamil (VITS, ONNX) | 109 MB | ~3x real time; English words inside Tamil said by Piper |
+| English voice | Piper default; Indic Tiny Indian English ONNX option | 61 MB + ~90 MB | Indian-accent option: `JARVIS_LOCAL_TTS=indic-en` |
+| Tamil voice | Indic Tiny Tamil ONNX preferred when installed; MMS Tamil fallback | ~90 MB + 109 MB | 24 kHz; English spans use the selected English voice |
 | Optional voice | Kokoro v1.0 int8 (+ voices) | 116 MB | most natural, ~1x real time here; `JARVIS_LOCAL_TTS=kokoro` |
 | Fallback voice | Windows WinRT voices | 0 (built in) | instant, robotic |
 | Tamil writing | NLLB-200 distilled 600M (CTranslate2 int8) | 601 MB | ~1 s; ~680 MB RAM while loaded, unloads after 10 idle min |
@@ -87,7 +87,7 @@
 - `JARVIS_AGENT_MODE` (auto | flat | team), `JARVIS_OPENAI_MAX_TOKENS`, `JARVIS_OPENAI_KEEP_ALIVE` - the local model.
 - `JARVIS_STT_ENGLISH_MODEL` (base.en), `JARVIS_STT_FAST_MODEL` (base), `JARVIS_STT_LOCAL_MODEL` (small),
   `JARVIS_STT_TAMIL_MODEL` (tamil-small) - speech recognition.
-- `JARVIS_LOCAL_TTS` (piper | kokoro | windows), `JARVIS_TRANSLATE_VIA_ENGLISH` (1) - voice and Tamil replies.
+- `JARVIS_LOCAL_TTS` (piper | indic-en | kokoro | windows), `JARVIS_TRANSLATE_VIA_ENGLISH` (1) - voice and Tamil replies.
 - In the app: voice engine, speaking on/off, speed, keep samples, capabilities, fast path, auto memory.
 
 ## Key files
@@ -98,5 +98,5 @@
 ## Known limits
 - Speed depends on CPU load: with other heavy apps, transcription and answers take several times longer.
 - The 4B model makes small-model mistakes; open questions are slower than cloud assistants.
-- The Tamil voice says loanwords poorly; real Tamil speech through the microphone is still being checked.
+- Shruti Tamil is newly integrated; local validation currently covers only three saved Tamil clips and has no clean ground-truth transcripts. Accuracy still needs live-user review. English remains on Whisper base.en because the tiny Shruti Tamil model produced less natural English on local recordings.
 - Not built: contacts, phone, writing to calendars, smart home, a packaged installer.

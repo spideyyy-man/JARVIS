@@ -89,13 +89,15 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("computer", "Computer Agent", "Authorized local operations: files, folders, applications, dev environment",
               "You are JARVIS's computer agent. Explore and search the user's files; for natural-language file requests translate the "
               "description into search_files filters. Before any change, show what will change (e.g. organize_folder_plan before organize_folder). "
-              "To operate an application: screen_read to see it, click_text to press what is labelled, type_text / press_keys to enter input, then "
-              "screen_read again to confirm the result - one step at a time. For websites prefer browser_open / browser_click / browser_fill. "
+              "To operate an application: first use accessibility_read to inspect named controls in the active window; use accessibility_invoke "
+              "for an exact target_id when the control supports it (the action still requires approval). If the accessibility tree is empty or "
+              "the control cannot be invoked, fall back to screen_read and click_text. Use type_text / press_keys only for focused input, then "
+              "read the screen again to verify the result - one step at a time. For websites prefer browser_open / browser_read / browser_tabs / browser_switch_tab / browser_click / browser_fill; use new_tab=true to open a separate tab and always pass tab_id when targeting a non-active tab. "
               "A setting or change no tool covers: web_search how to do it on Windows if you do not know, then run_script.",
               ["list_dir", "read_file", "file_info", "search_files", "recent_files", "organize_folder_plan", "organize_folder", "write_file", "create_directory",
                "move_path", "copy_path", "delete_path", "list_trash", "restore_from_trash", "open_application", "list_installed_apps", "dev_environment", "disk_usage",
-               "clipboard_read", "clipboard_write", "active_window", "list_windows", "focus_window", "system_control", "screen_read", "click_text", "mouse_click", "type_text", "press_keys", "wait_for_text", "mouse_scroll",
-               "browser_open", "browser_read", "browser_click", "browser_fill", "browser_close", "windows_setting", "run_script", "web_search", "shared_memory_search", "shared_memory_propose"]),
+               "clipboard_read", "clipboard_write", "active_window", "list_windows", "focus_window", "system_control", "accessibility_read", "accessibility_invoke", "screen_read", "click_text", "mouse_click", "type_text", "press_keys", "wait_for_text", "mouse_scroll",
+               "browser_open", "browser_read", "browser_tabs", "browser_switch_tab", "browser_click", "browser_fill", "browser_close", "windows_setting", "run_script", "web_search", "shared_memory_search", "shared_memory_propose"]),
     AgentSpec("knowledge", "Knowledge Agent", "Indexes documents and answers from them with citations; searches notes and past conversations",
               "You are JARVIS's knowledge agent. Answer from the user's indexed material using kb_search, citing passages as [n] with a "
               "source list. If retrieval returns nothing relevant, say so instead of answering from general knowledge.",
@@ -213,7 +215,7 @@ async def warm_local_model(app: "Jarvis") -> dict | None:
 # Tools every (non-offline) model always sees for an agent, whatever the request looks like.
 ALWAYS_SHOWN: dict[str, set[str]] = {
     "orchestrator": {"delegate", "create_plan", "update_plan", "shared_memory_search", "shared_memory_propose"},
-    "computer": {"list_dir", "search_files", "read_file", "screen_read"},
+    "computer": {"list_dir", "search_files", "read_file", "accessibility_read", "screen_read"},
     "coding": {"repo_overview", "read_file", "search_code"},
     "research": {"web_search", "fetch_url"},
     "knowledge": {"kb_search"},
@@ -353,7 +355,17 @@ class AgentRuntime:
                     on_text("\n\n")
                 app.bus.set_state("executing", ", ".join(c.name for c in resp.tool_calls))
 
-                verdicts = {c.id: guard.check(c) for c in resp.tool_calls}
+                # A model can emit the same action twice in one parallel batch. Let the first
+                # occurrence through and suppress exact duplicates before they reach the executor.
+                verdicts, batch_seen = {}, set()
+                for call in resp.tool_calls:
+                    fingerprint = call.name + json.dumps(call.args, sort_keys=True, default=str)
+                    if fingerprint in batch_seen:
+                        verdicts[call.id] = "warn"
+                        guard.reasons[call.id] = "This exact action is duplicated in the same batch; it will run only once."
+                    else:
+                        batch_seen.add(fingerprint)
+                        verdicts[call.id] = guard.check(call)
                 if "stop" in verdicts.values():
                     result.text = ("I stopped because I was repeating the same step without making progress. "
                                    + (resp.text or "Here is what I had so far: " + next((m.get("content") for m in reversed(messages[:-1]) if m["role"] == "assistant" and m.get("content")), "nothing conclusive.")))
@@ -386,7 +398,7 @@ class AgentRuntime:
                                              "content": json.dumps({"error": f"There is no tool named '{call.name}' for the {agent} agent. Available tools: {', '.join(sorted(allowed))}"})})
                         result.errors.append(f"{call.name}: not permitted for {agent}")
                         continue
-                    if res.pending:
+                    if res.pending and res.approval_id not in result.pending_approvals:
                         result.pending_approvals.append(res.approval_id)
                     if not res.ok:
                         result.errors.append(f"{call.name}: {res.error}")

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ArrowRight, Bot, CheckCircle2, ListTree, Radio, X, XCircle } from "lucide-react";
 import { api } from "../api";
 import type { AgentMessage } from "../api";
@@ -41,6 +41,8 @@ export function Agents({ taskId }: { taskId: string | null }) {
     return map;
   }, [running]);
   const t = detail.data && detail.data.id === taskId ? detail.data : null;
+  const [resuming, setResuming] = useState(false);
+  const [resumeError, setResumeError] = useState("");
 
   return (
     <>
@@ -109,6 +111,19 @@ export function Agents({ taskId }: { taskId: string | null }) {
                 <div className="row wrap"><span className="badge violet">{t.agent}</span><StatusBadge status={t.status} /><span className="dim num">{t.id}</span></div>
                 <h3 style={{ marginTop: 6, fontSize: 14 }}>{t.title}</h3>
                 <div className="dim num" style={{ fontSize: 11.5 }}>created {ago(t.created)}{t.conversation_id && <> · <a href={`#/conversations/${t.conversation_id}`}>open conversation</a></>}</div>
+                {t.recovery?.state === "review_required" && ["cancelled", "incomplete", "failed"].includes(t.status) && (
+                  <div className="row wrap" style={{ marginTop: 8 }}>
+                    <button type="button" className="btn primary sm" disabled={resuming} onClick={async () => {
+                      setResuming(true); setResumeError("");
+                      try { await api.resumeTask(t.id); detail.reload(); tasks.reload(); }
+                      catch (e) { setResumeError(e instanceof Error ? e.message : String(e)); }
+                      finally { setResuming(false); }
+                    }} data-testid="resume-task-btn">{resuming ? "Resuming…" : "Resume task"}</button>
+                    <span className="dim">Only safe tasks with no uncertain actions can resume.</span>
+                  </div>
+                )}
+                {resumeError && <div className="error-text">{resumeError}</div>}
+                {t.recovery?.state === "outcome_unknown" && <div className="error-text">An action's outcome is uncertain. Inspect it before resuming; JARVIS will not replay it automatically.</div>}
               </div>
               <div>
                 <div className="label">Plan</div>

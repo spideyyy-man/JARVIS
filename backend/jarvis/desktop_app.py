@@ -29,6 +29,45 @@ from .app import Jarvis
 HOTKEY_LABEL = "Ctrl+Alt+J"
 PTT_LABEL = "Ctrl+Space"
 
+# Keep the native handle alive for the lifetime of the desktop process. The
+# health endpoint below remains a compatibility check for older running builds;
+# this mutex closes the simultaneous-start race between two new launchers.
+_INSTANCE_MUTEX_HANDLE = None
+_INSTANCE_MUTEX_NAME = r"Local\JARVIS.DesktopApp"
+_ERROR_ALREADY_EXISTS = 183
+
+
+def _claim_instance_mutex(create_mutex, get_last_error, close_handle) -> bool:
+    """Atomically claim the desktop-app instance slot; injectable for unit tests."""
+    global _INSTANCE_MUTEX_HANDLE
+    handle = create_mutex()
+    if not handle:
+        code = get_last_error()
+        raise OSError(code, "Could not create the JARVIS desktop instance mutex")
+    if get_last_error() == _ERROR_ALREADY_EXISTS:
+        close_handle(handle)
+        return False
+    _INSTANCE_MUTEX_HANDLE = handle
+    return True
+
+
+def acquire_instance_guard() -> bool:
+    """Windows cross-process singleton guard. Non-Windows keeps the port health check."""
+    if platform.system() != "Windows":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel32.CreateMutexW
+    create.argtypes = (ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p)
+    create.restype = ctypes.c_void_p
+    close = kernel32.CloseHandle
+    close.argtypes = (ctypes.c_void_p,)
+    close.restype = ctypes.c_bool
+    ctypes.set_last_error(0)
+    return _claim_instance_mutex(lambda: create(None, True, _INSTANCE_MUTEX_NAME),
+                                 ctypes.get_last_error, close)
+
 
 def find_browser() -> str | None:
     if platform.system() == "Windows":
@@ -257,9 +296,18 @@ def pythonw(python: str) -> str:
 
 def start_overlay() -> subprocess.Popen | None:
     """The floating icon, as its own process (tkinter wants its own main thread); it exits when this process ends."""
+    parent_start = None
     try:
-        return subprocess.Popen([pythonw(sys.executable), "-m", "jarvis.overlay", "--parent", str(os.getpid())],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import psutil
+
+        parent_start = psutil.Process(os.getpid()).create_time()
+    except Exception:  # noqa: BLE001 - older environments can still use PID-only ownership
+        pass
+    command = [pythonw(sys.executable), "-m", "jarvis.overlay", "--parent", str(os.getpid())]
+    if parent_start is not None:
+        command.extend(["--parent-start", repr(parent_start)])
+    try:
+        return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         print(f"  Floating icon unavailable ({e}).")
         return None
@@ -378,9 +426,29 @@ def main(argv: list[str] | None = None) -> int:
             print(f"JARVIS will start when you sign in ({path})")
         return 0
 
+    if not acquire_instance_guard():
+        # The first launcher may still be constructing Jarvis and binding the
+        # server. Wait for its health endpoint rather than constructing a second
+        # app (which would duplicate voice, tray, hotkey and overlay ownership).
+        from types import SimpleNamespace
+
+        from .config import load_settings
+
+        existing = SimpleNamespace(settings=load_settings())
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not already_running(existing):
+            time.sleep(0.2)
+        if already_running(existing):
+            if not args.no_window:
+                bring_up(existing)
+            print("  JARVIS is already running - brought its window to the front.")
+            return 0
+        print("  Another JARVIS startup owns the instance lock but its server is not ready; this launch was not started.")
+        return 1
+
     jarvis = Jarvis()
     if already_running(jarvis):
-        # Started again (desktop shortcut) while JARVIS is running: show the running one instead of failing on the port.
+        # Compatibility with an older process that predates the named mutex.
         if not args.no_window:
             bring_up(jarvis)
         print("  JARVIS is already running - brought its window to the front.")

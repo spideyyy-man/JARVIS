@@ -38,7 +38,7 @@ def snapshot(interval: float = 0.0) -> dict:
     }
 
 
-def _top_processes(sort_by: str = "cpu", limit: int = 8, name_filter: str = "") -> list[dict]:
+def _top_processes(sort_by: str = "cpu", limit: int = 8, name_filter: str = "", include_details: bool = True) -> list[dict]:
     """Two passes: the sort key for every process, then the costly fields (status, user, memory) only for
     the rows shown. On Windows each of those fields takes 2-3 s across a few hundred processes, which made
     one system_stats call take 15-20 s when they were read for everything."""
@@ -70,10 +70,15 @@ def _top_processes(sort_by: str = "cpu", limit: int = 8, name_filter: str = "") 
     procs.sort(key=lambda pi: pi[1].get(key) or 0, reverse=True)
     rows = []
     for p, info in procs[:limit]:
-        try:
-            more = p.as_dict(["username", "status", "cmdline"] + ([] if "memory_percent" in info else ["memory_percent"]), ad_value=None)
-        except psutil.Error:
-            more = {"username": None, "status": "exited", "cmdline": None}
+        if include_details:
+            try:
+                more = p.as_dict(["username", "status", "cmdline"] + ([] if "memory_percent" in info else ["memory_percent"]), ad_value=None)
+            except psutil.Error:
+                more = {"username": None, "status": "exited", "cmdline": None}
+        else:
+            # The conversational summary only needs process names and percentages. Reading command lines,
+            # usernames and statuses can be very slow or blocked for protected Windows processes.
+            more = {"username": None, "status": "unknown", "cmdline": None}
         info.update(more)
         rows.append({"pid": info["pid"], "name": info["name"], "user": info["username"], "cpu_percent": round(info.get("cpu_percent") or 0, 1),
                      "memory_percent": round(info.get("memory_percent") or 0, 2), "status": info["status"],
@@ -95,8 +100,8 @@ def system_stats(ctx: ToolContext) -> dict:
     snap.update({
         "platform": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "uptime_hours": round((time.time() - psutil.boot_time()) / 3600, 1),
-        "top_cpu": _top_processes("cpu", 5),
-        "top_memory": _top_processes("memory", 5),
+        "top_cpu": _top_processes("cpu", 5, include_details=False),
+        "top_memory": _top_processes("memory", 5, include_details=False),
         "assessment": issues or ["No performance problems detected."],
         "history": ctx.app.monitor.summary() if ctx.app.monitor else {},
     })

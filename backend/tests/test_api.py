@@ -143,3 +143,114 @@ def test_shared_memory_api_proposal_review_and_scoped_search(client):
     assert client.post("/api/shared-memory/search", json={"query": "Forge AI architecture decisions", "project": "EDIT2"}, headers=h).json()["memories"] == []
     assert client.post("/api/shared-memory/proposals", json={"content": "my password is supersecret123"}, headers=h).status_code == 400
     assert client.get("/api/shared-memory/pending").status_code == 401
+
+
+def test_emergency_stop_is_authenticated_latched_and_blocks_tool_execution(client):
+    import asyncio
+
+    from jarvis.security import Level
+    from jarvis.tools.registry import Tool, ToolContext
+
+    h = client.auth_headers
+    jarvis = client.app.state.jarvis
+    ran = []
+    jarvis.tools.register(Tool("emergency_stop_probe", "test-only probe", {}, lambda ctx: ran.append(True) or {"ran": True}, level=Level.READ))
+
+    assert client.get("/api/status", headers=h).json()["emergency_stop"] is False
+    assert client.post("/api/emergency-stop").status_code == 401
+    stopped = client.post("/api/emergency-stop", headers=h)
+    assert stopped.status_code == 200 and stopped.json()["stopped"] is True
+    assert client.get("/api/status", headers=h).json()["emergency_stop"] is True
+
+    blocked = asyncio.run(jarvis.executor.call("emergency_stop_probe", {}, ToolContext(jarvis)))
+    assert not blocked.ok and "emergency stop is active" in blocked.error.lower() and ran == []
+
+    assert client.post("/api/emergency-stop/reset").status_code == 401
+    reset = client.post("/api/emergency-stop/reset", headers=h)
+    assert reset.status_code == 200 and reset.json()["stopped"] is False
+    allowed = asyncio.run(jarvis.executor.call("emergency_stop_probe", {}, ToolContext(jarvis)))
+    assert allowed.ok and ran == [True]
+
+
+def test_emergency_stop_cannot_reset_while_tool_worker_is_exiting(client):
+    jarvis = client.app.state.jarvis
+    jarvis.emergency_stop_event.set()
+    jarvis.executor._active_enter()
+    try:
+        assert client.post("/api/emergency-stop/reset", headers=client.auth_headers).status_code == 403
+        assert jarvis.emergency_stop_event.is_set()
+    finally:
+        jarvis.executor._active_exit()
+    assert client.post("/api/emergency-stop/reset", headers=client.auth_headers).json() == {"stopped": False}
+
+
+def test_duplicate_pending_approval_reuses_existing_card(client):
+    import time
+
+    from jarvis.security import Level
+    from jarvis.tools.registry import Tool, ToolContext
+
+    jarvis = client.app.state.jarvis
+    now = time.time()
+    jarvis.db.insert("conversations", {"id": "c_duplicate_pending", "title": "duplicate test", "summary": "", "created": now, "updated": now})
+    tool = Tool("duplicate_pending_probe", "test-only action", {}, lambda ctx: {"ran": True}, level=Level.CONFIRM, preview=lambda _args: "Run the test action")
+    jarvis.tools.register(tool)
+    ctx = ToolContext(jarvis, agent="computer", conversation_id="c_duplicate_pending")
+
+    first = jarvis.executor._queue(tool, {}, ctx, "test")
+    second = jarvis.executor._queue(tool, {}, ctx, "test")
+    assert first.pending and second.pending and first.approval_id == second.approval_id
+    assert jarvis.db.one("SELECT COUNT(*) AS n FROM approvals WHERE conversation_id=? AND status='pending'", ("c_duplicate_pending",))["n"] == 1
+
+
+def test_concurrent_duplicate_approval_requests_are_serialized(client):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    from jarvis.security import Level
+    from jarvis.tools.registry import Tool, ToolContext
+
+    jarvis = client.app.state.jarvis
+    now = time.time()
+    cid = "c_concurrent_duplicate_pending"
+    jarvis.db.insert("conversations", {"id": cid, "title": "concurrent duplicate test", "summary": "", "created": now, "updated": now})
+    tool = Tool("concurrent_duplicate_probe", "test-only action", {}, lambda ctx: {"ran": True},
+                level=Level.CONFIRM, preview=lambda _args: "Run the concurrent test action")
+    jarvis.tools.register(tool)
+    ctx = ToolContext(jarvis, agent="computer", conversation_id=cid)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _index: jarvis.executor._queue(tool, {}, ctx, "test"), range(16)))
+
+    ids = {result.approval_id for result in results}
+    assert len(ids) == 1 and None not in ids
+    assert jarvis.db.one("SELECT COUNT(*) AS n FROM approvals WHERE conversation_id=? AND status='pending'", (cid,))["n"] == 1
+
+
+def test_approval_after_emergency_stop_does_not_resume_automation_or_chat(client, monkeypatch):
+    import asyncio
+    import time
+
+    from jarvis.tools.registry import ToolResult
+
+    jarvis = client.app.state.jarvis
+    cid = "c_approval_after_stop"
+    now = time.time()
+    jarvis.db.insert("conversations", {"id": cid, "title": "stopped approval test", "summary": "", "created": now, "updated": now})
+    called = []
+
+    async def resume_automation(_approval, _result):
+        called.append("automation")
+
+    monkeypatch.setattr(jarvis.automation, "on_approval", resume_automation)
+    jarvis.emergency_stop_event.set()
+    try:
+        asyncio.run(jarvis.on_approval_decided({
+            "id": "ap_after_stop", "tool": "test_action", "status": "failed",
+            "preview": "Run test action", "conversation_id": cid,
+        }, ToolResult(False, error="Emergency stop active")))
+        assert called == []
+        assert not jarvis._background
+        assert jarvis.db.one("SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND role='event'", (cid,))["n"] == 1
+    finally:
+        jarvis.emergency_stop_event.clear()

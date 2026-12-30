@@ -67,3 +67,55 @@ def test_open_never_treats_a_path_or_url_as_an_application_name():
     hit = match_rules(r"open C:\Users\me\report.docx", ENV)
     assert hit is None or hit[1][0] != "open_application"
     assert match_rules("open file:///C:/x/page.html", ENV)[1] == ("browser_open", {"url": "file:///C:/x/page.html"})
+
+from jarvis.llm.offline import fast_talk
+from jarvis.llm.routing import assess_route
+
+
+def _route(text, *, enabled=True):
+    return assess_route(
+        text,
+        primary_provider="openai_compat",
+        enabled=enabled,
+        rule_hit=match_rules(text, ENV),
+        fast_talk_hit=fast_talk(text),
+        not_fast={"search_files", "kb_search", "web_search", "fetch_url", "repo_overview",
+                  "conversation_search", "create_plan", "recall", "kb_ingest",
+                  "shared_memory_search", "shared_memory_propose"},
+    )
+
+
+def test_router_uses_deterministic_brain_for_single_intent_commands():
+    decision = _route("turn the volume up")
+    assert decision.mode == "fast"
+    assert decision.matched_tool == "system_control"
+    assert decision.use_fast_path
+
+
+def test_router_keeps_multi_intent_requests_with_main_planner():
+    decision = _route("turn the volume up and open chrome")
+    assert decision.mode == "planner"
+    assert decision.complexity >= 2
+
+
+def test_router_keeps_retrieval_tasks_with_main_planner():
+    decision = _route("find my budget spreadsheet")
+    assert decision.mode == "planner"
+    assert decision.matched_tool == "search_files"
+
+
+def test_router_keeps_synthesis_and_project_work_with_main_planner():
+    decision = _route("analyze my computer performance and recommend upgrades")
+    assert decision.mode == "planner"
+    assert decision.complexity >= 2
+
+
+def test_router_respects_user_fast_path_setting():
+    decision = _route("turn the volume up", enabled=False)
+    assert decision.mode == "planner"
+    assert "disabled" in decision.reason.lower()
+
+
+def test_router_handles_exact_small_talk_without_model():
+    decision = _route("thanks")
+    assert decision.mode == "fast"

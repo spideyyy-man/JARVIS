@@ -31,6 +31,7 @@ shortcut "JARVIS" starts `scripts\windows\start.bat`.
 # from the project folder
 backend\.venv\Scripts\python.exe -m jarvis.doctor      # what works on THIS machine; prints a fix per failure
 scripts\windows\start.bat                              # start in the background (tray + minimised window); or the desktop shortcut
+.\jarvis-ctl start|stop|restart|status                 # one command (docs/RUNNING.md); stop also unloads the model. Not `jarvis`: that is OpenJarvis on PATH
 cd backend; .venv\Scripts\python.exe -m pytest -q      # tests (3 GUI tests skip: they need a Linux display)
 .\Install-JARVIS.bat                                   # full (re)install; safe to re-run, keeps an existing .env
 ```
@@ -472,6 +473,59 @@ Since 2026-11-19 (Edge's online recogniser failed on the laptop with "Speech rec
   (`Agent.window_app`, the nearest ancestor with a visible top-level window). Metadata only - no window titles, screen
   text, paths, pids or command lines - and HYATT folders are left out. The control plane shows it as "Seen by Jarvis (not
   counted)"; only the AI apps' hooks confirm work there. Screen reading (OCR) and desktop control are not used for it.
+- **Reach: sites in the owner's browser, WhatsApp, project report** (2026-11-28; the owner: "open youtube in chrome and
+  it should be my account", "send WhatsApp messages", "tell me about current projects - what I did last, the progress"):
+  - `open_url` takes `browser` (chrome | edge): that browser's last-used profile from its `Local State`
+    (`system.browser_profile`; the owner's Chrome = "Profile 3", "haaroon"), launched with `--profile-directory`, so the
+    site opens signed in. `system.SITES` maps spoken names (youtube, gmail, github, maps...) to addresses. Rules: an
+    address or a known site + optional "in/on chrome/edge/my browser" (`offline.BROWSER_TAIL`). Sites that also have a
+    desktop app (`SITES_WITH_APPS`: claude, chatgpt, gemini, outlook, figma, notion, canva, netflix) go to the web only
+    with a browser named or "website" - "open claude" still opens the app. Before this, "open youtube in chrome" went to
+    open_application as an app called "youtube in chrome".
+  - WhatsApp (`tools/whatsapp.py`): through the agent control plane's send-only gateway (`/api/gateway/whatsapp/*`, token
+    in `D:\spideyy\agent-control-plane\.private\jarvis-gateway.token`; JARVIS never holds the OpenWA key).
+    `whatsapp_send` (CONFIRM, never grantable or trusted: every message asks; the preview resolves the contact and shows
+    exact name + text, or "WILL NOT SEND" when the name is ambiguous/unknown) and `whatsapp_contacts` (READ, untrusted).
+    The gateway allows the owner's existing one-to-one chats only, named from the chat list (no groups, no new numbers,
+    no reading chat contents), 2000 chars,
+    10/10 min and 60/day, and logs attempts without text. Rules need the word WhatsApp ("message Ravi..." alone goes to
+    the model). OpenWA's page "detached" on 2026-11-28 (lookups failed until a bridge restart, which restored the session without a
+    QR scan). Listing chats takes minutes here (getAllChats returns every chat with its messages; getAllChatIds is not
+    implemented in OpenWA 5.13), so the control plane refreshes the list in the background every 30 min and keeps names +
+    chat ids in its `.private/whatsapp-chats.json`. Saved address-book names are rare in WhatsApp Web (83 of 2010
+    contacts, mostly groups), so the chat title / profile name is used. Not sent live yet.
+  - `project_report` (`tools/projects.py`, READ, deterministic): the control plane's hook sessions + JARVIS's own agent
+    scan -> per project: who is working/idle/stale, last commits (or newest changed files without git), uncommitted and
+    unpushed counts, progress from `.planning/STATE.md`, a roadmap's checkboxes or CLAUDE.md's open items. Working first,
+    then idle, newest first, 6 at most; folders only via `guard.resolve`. Rules: "tell me about (current) projects",
+    "status of my projects", "progress on X", "how is X going". Live answer checked on the laptop.
+  - `run_script` (2026-12-07; the owner trains their own model by distillation - "I'm making the driver, you build the
+    car"; the 4B model could not script a Blender house in 2 tries/20 min, but tools must not depend on today's model):
+    PowerShell (default) or Python, saved to `~/.jarvis/scripts`, runs as the user with a time limit, output (incl. the
+    error) returned; CONFIRM, never grantable/trusted, untrusted output; refused when the code mentions a blocked folder
+    or JARVIS's data dir (`_script_refusal`). In `FLAT_CORE` and the computer agent; the flat prompt says: no tool fits a
+    change -> web_search how on Windows if unsure -> run_script -> fix once on error. "open X inside google on my account"
+    -> open_url browser=chrome (`BROWSER_WORDS`: inside/through, "google" = Chrome, optional "on my account").
+  - `windows_setting` (2026-12-07, after the live test: the model chose run_script for both "accent colour to green"
+    and "dark mode", but wrote wrong registry keys both times and skipped the search): exact steps as data
+    (`desktop.windows_setting_plan`, unit-tested) for dark_mode / light_mode (Personalize AppsUseLightTheme +
+    SystemUsesLightTheme), accent_color (DWM AccentColor ABGR + ColorizationColor ARGB + Explorer\Accent menu colours,
+    AutoColorization 0) and wallpaper (a colour via Control Panel\Colors Background, or a picture inside the allowed
+    roots via SPI_SETDESKWALLPAPER), then a WM_SETTINGCHANGE "ImmersiveColorSet" broadcast (1 s per window). CONFIRM,
+    trust-eligible (bounded and undoable); the result keeps the `before` values. Rules (before focus_window, which took
+    "switch to dark mode"): dark/light mode on/off, "change the (accent) colour to X", "set my wallpaper to X";
+    "change the colour of the text..." is left alone. Live: re-applying the current mode through the real code left
+    the values unchanged (3.9 s on the loaded laptop).
+  - Live "try now" (2026-12-08) found two bugs the unit tests missed: (1) with `JARVIS_EMBEDDER=openai:...` a busy Ollama
+    made the memory recall's query embedding time out (60 s) and EVERY chat turn answered HTTP 500, rules included -
+    `QueryEmbeddingCache.get` now falls back to word-only recall and skips the server for 2 min; single-text embeds wait
+    15 s, not 60. (2) The site rules were routed to the computer agent, which does not hold `open_url` ("could not map
+    this request") - they now route to the orchestrator; `test_site_requests_reach_open_url_in_a_real_turn` runs the
+    whole turn. Live after the fixes: accent purple -> green, dark mode, Instagram opened in Chrome's last-used profile
+    (now "Ahamed"; `open_url` was already trusted, so it did not ask). First request after a start ~18 s, then ~1 s.
+  - Screen control: the existing tools (click_text, type_text, press_keys, mouse_click, mouse_scroll, focus_window,
+    screen_read, wait_for_text) need the owner to switch on `screen_access` + `desktop_control` in Settings themselves;
+    each action asks unless approved "for this task" (30 min).
 - **Floating icon** (`overlay.py`, tkinter, its own `pythonw` process started by the desktop app with
   `--parent PID`): a 46 px always-on-top circle, coloured by state; hover (or click to pin) shows a panel from
   `GET /api/overlay` - now/heard/last exchange, approvals with Approve/Deny, activity (`EventBus.activity`,
